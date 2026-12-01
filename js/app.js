@@ -242,59 +242,67 @@ function swatchSvg(p) {
     </svg>`;
 }
 
-let activeGroup = 'all';
+const FAMILY_META = {
+  '墨 · 纸': ['墨色', '浓淡与纸底'],
+  '笔 · 法': ['笔触', '枯笔、泼墨、双钩'],
+  '光 · 影': ['光影', '霓虹与辉光'],
+  '质 · 感': ['质感', '金箔、浮雕、水影'],
+  '版 · 面': ['版面', '框线与结构'],
+  '趣 · 玩': ['趣味', '粒子与小玩意'],
+  '彩 · 饰': ['配色', '成套色，带装饰'],
+  '印 · 样': ['印样', '网点、排线、贴纸'],
+};
 
-/** 写法分组：全部 / 墨纸 / 笔法 … 只在这一排里切，不必滚一长条 */
-function renderGroupChips() {
-  const host = $('#presetGroups');
+function syncPresetSelection() {
+  const host = $('#presets');
   if (!host) return;
-  host.innerHTML = '';
-  const groups = [{ name: '全部', key: 'all', items: PRESETS }].concat(
-    PRESET_GROUPS.map((g) => ({ name: g.name, key: g.name, items: g.items })),
-  );
-  for (const g of groups) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.dataset.group = g.key;
-    btn.setAttribute('aria-pressed', String(g.key === activeGroup));
-    btn.textContent = g.name;
-    btn.title = `${g.items.length} 种`;
-    btn.addEventListener('click', () => {
-      if (activeGroup === g.key) return;
-      activeGroup = g.key;
-      host.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.group === g.key)));
-      renderPresets();
-      document.querySelector('.panel-body').scrollTop = 0;
-    });
-    host.appendChild(btn);
-  }
+  host.querySelectorAll('.variant').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.id === state.presetId));
+  });
 }
 
+function choosePreset(p) {
+  if (state.presetId === p.id) return;
+  state.presetId = p.id;
+  syncPresetSelection();
+  syncPaper(p);
+  syncOrnBtn();
+  writeHash();
+  build();
+}
+
+/** 写法按「同一类」收成八族：每族一行标题，族内变体并排，27 种不再铺成一片 */
 function renderPresets() {
   const host = $('#presets');
   if (!host) return;
   host.innerHTML = '';
-  const list = activeGroup === 'all' ? PRESETS : PRESETS.filter((p) => p.group === activeGroup);
-  for (const p of list) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'preset';
-    btn.dataset.id = p.id;
-    btn.setAttribute('aria-pressed', String(p.id === state.presetId));
-    btn.title = `${p.name} · ${p.tag}`;
-    btn.innerHTML = `
-      <span class="swatch" style="background:${p.bg}">${swatchSvg(p)}</span>
-      <span class="pname">${p.name}</span>`;
-    btn.addEventListener('click', () => {
-      if (state.presetId === p.id) return;
-      state.presetId = p.id;
-      host.querySelectorAll('.preset').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === p.id)));
-      syncPaper(p);
-      syncOrnBtn();
-      writeHash();
-      build();
-    });
-    host.appendChild(btn);
+  for (const g of PRESET_GROUPS) {
+    const [label, hint] = FAMILY_META[g.name] || [g.name, ''];
+    const sec = document.createElement('section');
+    sec.className = 'family';
+    sec.dataset.group = g.name;
+    const head = document.createElement('div');
+    head.className = 'family-head';
+    head.innerHTML = `<span class="fam-name">${label}</span>`;
+    sec.title = hint;
+    const row = document.createElement('div');
+    row.className = 'variants';
+    for (const p of g.items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'variant';
+      btn.dataset.id = p.id;
+      btn.setAttribute('aria-pressed', String(p.id === state.presetId));
+      btn.title = `${p.name} · ${p.tag}`;
+      btn.setAttribute('aria-label', `${label}：${p.name}`);
+      btn.innerHTML = `
+        <span class="vswatch" style="background:${p.bg}">${swatchSvg(p)}</span>
+        <span class="vname">${p.name}</span>`;
+      btn.addEventListener('click', () => choosePreset(p));
+      row.appendChild(btn);
+    }
+    sec.append(head, row);
+    host.appendChild(sec);
   }
 }
 
@@ -780,7 +788,6 @@ async function showVersion() {
 
 async function main() {
   readHash();
-  renderGroupChips();
   renderPresets();
   initTabs();
   initAbout();
