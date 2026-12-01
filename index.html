@@ -2,10 +2,9 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="theme-color" content="#f4efe4">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>一笔签 · 创意签名生成器</title>
-<meta name="description" content="输入名字，挑一种写法，让签名按真实笔顺在纸上写完。二十七种写法分八组：墨纸、笔法、光影、质感、版面、趣玩、彩饰与印样，涵盖枯笔飞白、双钩、浮雕、光绘、星尘、水墨、签格、结构、漫画、立体、故障、彩虹、荧光、礼花、网点、排线与贴纸；八种字形——原笔、连笔、线框、珠链，再加艺术签、回锋、环抱、斜飞——换的是字怎么长出来，横排、长横、竖幅三种排版又能叠在任意写法上，还能加爱心、星星或笑脸，可导出 PNG、SVG 与书写视频。">
+<meta name="description" content="输入名字，挑一种写法、字形与排版，让签名按真实笔顺在纸上写完。二十七种写法分八组、可分组筛，八种字形（原笔、连笔、线框、珠链，加艺术签、回锋、环抱、斜飞），三种排版可任意叠加，导出 PNG、SVG 与书写视频。">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#f4efe4">
 <meta property="og:title" content="一笔签 · 创意签名生成器">
@@ -23,139 +22,183 @@
 
 <div class="grain" aria-hidden="true"></div>
 
-<header class="bar">
-  <a class="brand" href="#top">
+<header class="topbar">
+  <a class="brand" href="#studio" aria-label="一笔签">
     <span class="brand-mark" aria-hidden="true">
       <svg viewBox="0 0 24 24" fill="none"><path d="M4.6 15.9c3.1-.5 5.9-2.1 7.9-4.6 1.6-2 2.7-4.5 3.4-7.1.3-1 .1-1.5-.5-1.5-.8 0-1.9 1.3-2.9 3.2-1.6 3-2.6 7.2-2.6 10.6 0 2.6.7 4.3 2 4.3 1.7 0 3.2-2.5 4.4-6.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="19.2" cy="19.1" r="1.5" fill="currentColor"/></svg>
     </span>
     <span class="brand-name">一笔签</span>
     <span class="brand-en">YIBISIGN</span>
   </a>
-  <nav class="nav">
-    <a href="#studio">创作</a>
-    <a href="#how">原理</a>
-    <a id="repoLink" href="https://github.com/wang-stares/yibisign" target="_blank" rel="noopener">GitHub</a>
-  </nav>
+
+  <div class="topbar-actions">
+    <button class="ghost" id="aboutBtn" type="button">原理</button>
+    <a class="ghost" id="repoLink" href="https://github.com/wang-stares/yibisign" target="_blank" rel="noopener">GitHub</a>
+    <button class="primary" id="goExportBtn" type="button">
+      导出
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19h14"/></svg>
+    </button>
+  </div>
 </header>
 
-<main id="top">
+<main class="app" id="studio">
 
-  <section class="masthead">
-    <h1>一笔，<em>成签</em></h1>
-    <span class="masthead-kicker">创意签名生成器</span>
-    <p class="lede">输入名字，挑一种写法、字形与排版，它会按真实笔顺一笔一画写完。</p>
+  <section class="stage-col" data-ratio="landscape" aria-label="画案">
+    <div class="stage-piece">
+      <div class="stage-mat">
+        <div class="paper" id="paper">
+          <div class="paper-inner">
+            <svg id="sign" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="签名动画"></svg>
+            <div class="placeholder" id="placeholder">在这里写下你的名字</div>
+          </div>
+          <button class="replay" id="replayBtn" type="button" title="重新书写" aria-label="重新书写">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4.5V11h-6.2"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="stage-caption">
+        <span class="cap-tag" id="paperTag">墨韵 · 宣纸</span>
+        <span class="cap-status" id="status" role="status">准备中…</span>
+      </div>
+    </div>
   </section>
 
-  <section class="studio" id="studio">
-    <div class="stage-col">
-      <div class="stage-mat">
-        <div class="stage-piece">
-          <div class="paper" id="paper">
-            <div class="paper-inner">
-              <svg id="sign" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="签名动画"></svg>
-              <div class="placeholder" id="placeholder">在这里写下你的名字</div>
-            </div>
-            <button class="replay" id="replayBtn" type="button" title="重新书写" aria-label="重新书写">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4.5V11h-6.2"/></svg>
-            </button>
-          </div>
-          <div class="stage-caption">
-            <span class="cap-tag" id="paperTag">墨韵 · 宣纸</span>
-            <span class="cap-status" id="status" role="status">准备中…</span>
-          </div>
-          <div class="stage-actions">
-            <button id="pngBtn" class="act" type="button" title="下载带纸底的 PNG">PNG</button>
-            <button id="svgBtn" class="act" type="button" title="下载矢量 SVG">SVG</button>
-            <button id="videoBtn" class="act" type="button" title="录一段书写视频">视频</button>
-            <span class="act-sep" aria-hidden="true"></span>
-            <button id="copyBtn" class="act" type="button" title="复制透明底图片">复制图片</button>
-            <button id="linkBtn" class="act" type="button" title="复制当前链接">复制链接</button>
-            <p class="act-note">PNG 带纸底，复制为透明底 · 无水印 · 全程本地生成</p>
-          </div>
-        </div>
+  <aside class="panel" aria-label="控制面板">
+
+    <div class="compose">
+      <div class="compose-head">
+        <label for="textInput">写下名字</label>
+        <span class="count"><b id="charCount">3</b> / 12</span>
+      </div>
+      <input id="textInput" type="text" maxlength="12" value="陈砚清" placeholder="输入名字" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="要书写的文字">
+      <div class="samples" id="samples">
+        <button type="button" data-sample="陈砚清">陈砚清</button>
+        <button type="button" data-sample="林深见鹿">林深见鹿</button>
+        <button type="button" data-sample="Aria Blake">Aria Blake</button>
+        <button type="button" data-sample="周野">周野</button>
       </div>
     </div>
 
-    <aside class="panel" id="panel" data-tab="presets" aria-label="控制面板">
-      <section class="block">
-        <div class="block-head"><span class="idx">01</span><h2>写下文字</h2></div>
-        <div class="input-wrap">
-          <input id="textInput" type="text" maxlength="12" value="陈砚清" placeholder="输入名字" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="要书写的文字">
-          <span class="count"><b id="charCount">3</b> / 12</span>
-        </div>
-        <div class="samples" id="samples">
-          <button type="button" data-sample="陈砚清">陈砚清</button>
-          <button type="button" data-sample="林深见鹿">林深见鹿</button>
-          <button type="button" data-sample="Aria Blake">Aria Blake</button>
-          <button type="button" data-sample="周野">周野</button>
-        </div>
-      </section>
+    <div class="panel-tabs" id="tabs" role="tablist" aria-label="面板分栏">
+      <button type="button" role="tab" data-tab="presets" aria-selected="true" aria-controls="panePresets">写法<span class="tab-n">27</span></button>
+      <button type="button" role="tab" data-tab="knobs" aria-selected="false" aria-controls="paneKnobs">字形<span class="tab-n">8</span></button>
+      <button type="button" role="tab" data-tab="export" aria-selected="false" aria-controls="paneExport">导出</button>
+    </div>
 
-      <div class="tabs" id="tabs" role="tablist" aria-label="面板分栏">
-        <button type="button" role="tab" data-tab="presets" aria-selected="true" aria-controls="blockPresets">写法</button>
-        <button type="button" role="tab" data-tab="knobs" aria-selected="false" aria-controls="blockKnobs">调笔</button>
-      </div>
+    <div class="panel-body">
 
-      <section class="block" id="blockPresets" data-block="presets">
-        <div class="block-head"><span class="idx">02</span><h2>选一种写法</h2></div>
+      <!-- ===== 分栏：写法 ===== -->
+      <section class="pane" id="panePresets" data-pane="presets">
+        <div class="group-row" id="presetGroups"></div>
         <div class="presets" id="presets"></div>
+        <p class="pane-note">写法换的是墨；字形、排版与装饰在「字形」里叠。</p>
       </section>
 
-      <section class="block" id="blockKnobs" data-block="knobs">
-        <div class="block-head"><span class="idx">03</span><h2>调笔</h2></div>
-        <label class="range">
-          <span class="range-name">笔速</span>
-          <input id="speed" type="range" min="0.5" max="2.2" step="0.1" value="1">
-          <output id="speedOut">1.0×</output>
-        </label>
-        <label class="range">
-          <span class="range-name">笔锋</span>
-          <input id="weight" type="range" min="0" max="26" step="1" value="9">
-          <output id="weightOut">中</output>
-        </label>
-        <div class="toggle-row">
-          <span class="range-name">字形</span>
-          <div class="chips" id="formBtn">
-            <button class="chip" type="button" data-form="pen" aria-pressed="true">原笔</button>
-            <button class="chip" type="button" data-form="link" aria-pressed="false">连笔</button>
-            <button class="chip" type="button" data-form="wire" aria-pressed="false">线框</button>
-            <button class="chip" type="button" data-form="bead" aria-pressed="false">珠链</button>
-            <span class="chip-break" aria-hidden="true"></span>
-            <button class="chip" type="button" data-form="art" aria-pressed="false">艺术签</button>
-            <button class="chip" type="button" data-form="under" aria-pressed="false">回锋</button>
-            <button class="chip" type="button" data-form="ring" aria-pressed="false">环抱</button>
-            <button class="chip" type="button" data-form="slant" aria-pressed="false">斜飞</button>
-          </div>
-        </div>
-        <div class="toggle-row">
-          <span class="range-name">排版</span>
-          <div class="chips" id="layBtn">
-            <button class="chip" type="button" data-lay="flow" aria-pressed="true">横排</button>
-            <button class="chip" type="button" data-lay="swash" aria-pressed="false">长横</button>
-            <button class="chip" type="button" data-lay="vertical" aria-pressed="false">竖幅</button>
-          </div>
-        </div>
-        <div class="toggle-row">
-          <span class="range-name">落款</span>
-          <button id="sealBtn" class="chip" type="button" aria-pressed="true">盖</button>
-        </div>
-        <div class="toggle-row">
-          <span class="range-name">装饰</span>
-          <div class="chips" id="ornBtn">
-            <button class="chip" type="button" data-orn="none" aria-pressed="false">无</button>
-            <button class="chip" type="button" data-orn="heart" aria-pressed="false">爱心</button>
-            <button class="chip" type="button" data-orn="star" aria-pressed="false">星星</button>
-            <button class="chip" type="button" data-orn="smile" aria-pressed="false">笑脸</button>
-          </div>
-        </div>
-        <p class="hint">字形、排版与装饰都能叠在任意写法上，朱印在写完时才落。</p>
+      <!-- ===== 分栏：字形 ===== -->
+      <section class="pane" id="paneKnobs" data-pane="knobs" hidden>
 
+        <div class="knob" id="formBtn">
+          <div class="knob-head"><span>字形</span><small>字怎么长出来</small></div>
+          <div class="knob-row"><span class="row-label">基础</span>
+            <div class="chips">
+              <button class="chip" type="button" data-form="pen" aria-pressed="true">原笔</button>
+              <button class="chip" type="button" data-form="link" aria-pressed="false">连笔</button>
+              <button class="chip" type="button" data-form="wire" aria-pressed="false">线框</button>
+              <button class="chip" type="button" data-form="bead" aria-pressed="false">珠链</button>
+            </div>
+          </div>
+          <div class="knob-row"><span class="row-label">艺术</span>
+            <div class="chips">
+              <button class="chip" type="button" data-form="art" aria-pressed="false">艺术签</button>
+              <button class="chip" type="button" data-form="under" aria-pressed="false">回锋</button>
+              <button class="chip" type="button" data-form="ring" aria-pressed="false">环抱</button>
+              <button class="chip" type="button" data-form="slant" aria-pressed="false">斜飞</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="knob">
+          <div class="knob-head"><span>排版</span><small>纸面怎么摆</small></div>
+          <div class="knob-row">
+            <div class="chips" id="layBtn">
+              <button class="chip" type="button" data-lay="flow" aria-pressed="true">横排</button>
+              <button class="chip" type="button" data-lay="swash" aria-pressed="false">长横</button>
+              <button class="chip" type="button" data-lay="vertical" aria-pressed="false">竖幅</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="knob">
+          <div class="knob-head"><span>落款与装饰</span><small>可关</small></div>
+          <div class="knob-row"><span class="row-label">朱印</span>
+            <button id="sealBtn" class="chip" type="button" aria-pressed="true">盖</button>
+          </div>
+          <div class="knob-row"><span class="row-label">装饰</span>
+            <div class="chips" id="ornBtn">
+              <button class="chip" type="button" data-orn="none" aria-pressed="false">无</button>
+              <button class="chip" type="button" data-orn="heart" aria-pressed="false">爱心</button>
+              <button class="chip" type="button" data-orn="star" aria-pressed="false">星星</button>
+              <button class="chip" type="button" data-orn="smile" aria-pressed="false">笑脸</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="knob">
+          <div class="knob-head"><span>笔速与笔锋</span><small>只影响书写手感</small></div>
+          <label class="range">
+            <span class="range-name">笔速</span>
+            <input id="speed" type="range" min="0.5" max="2.2" step="0.1" value="1">
+            <output id="speedOut">1.0×</output>
+          </label>
+          <label class="range">
+            <span class="range-name">笔锋</span>
+            <input id="weight" type="range" min="0" max="26" step="1" value="9">
+            <output id="weightOut">中</output>
+          </label>
+        </div>
+
+        <p class="pane-note">字形、排版与装饰都能叠在任意写法上，朱印在写完时才落。</p>
       </section>
 
-    </aside>
-  </section>
+      <!-- ===== 分栏：导出 ===== -->
+      <section class="pane" id="paneExport" data-pane="export" hidden>
+        <div class="export-grid">
+          <button id="pngBtn" class="export-card" type="button">
+            <b>PNG</b><span>带纸底的位图，发哪儿都行</span>
+          </button>
+          <button id="svgBtn" class="export-card" type="button">
+            <b>SVG</b><span>矢量，放大到多大都不糊</span>
+          </button>
+          <button id="videoBtn" class="export-card" type="button">
+            <b>书写视频</b><span>把这幅字的书写过程录下来</span>
+          </button>
+          <button id="copyBtn" class="export-card" type="button">
+            <b>复制图片</b><span>透明底，直接粘进文档</span>
+          </button>
+        </div>
+        <button id="linkBtn" class="link-btn" type="button">复制这一幅的链接</button>
+        <p class="note">无水印 · 全程在浏览器本地生成，文字不上传，关掉页面即无痕。</p>
+      </section>
 
-  <section class="how" id="how">
+    </div>
+
+    <footer class="panel-foot">
+      <span id="verText">v1.11.0</span>
+      <span class="dot" aria-hidden="true">·</span>
+      <a href="https://github.com/skishore/makemeahanzi" target="_blank" rel="noopener">Make Me a Hanzi</a>
+      <span class="dot" aria-hidden="true">·</span>
+      <a href="https://github.com/wang-stares/yibisign/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a>
+    </footer>
+
+  </aside>
+</main>
+
+<dialog class="about" id="aboutDialog">
+  <div class="about-head">
+    <h2>这一笔是怎么写的</h2>
+    <button class="about-close" id="aboutClose" type="button" aria-label="关闭">×</button>
+  </div>
+  <div class="about-body">
     <article>
       <span class="num">01</span>
       <h3>真实笔顺</h3>
@@ -164,28 +207,15 @@
     <article>
       <span class="num">02</span>
       <h3>二十七种写法 · 八种字形</h3>
-      <p>枯笔飞白、双钩中空、浮雕迎光、光绘余晖、签格围框、立体长影、故障错位，还有七彩流动的彩虹、垫着荧光笔的划重点、写完炸一把彩纸的礼花；网点与排线把字换成印刷质感，贴纸压一道白色刀模边。写法换的是墨，字形换的是字怎么长出来：原笔照笔顺写、连笔一路牵丝连到底、线框沿笔骨走一圈管、珠链把笔骨串成珠、艺术签起笔绕回环收笔甩长尾，回锋在字下压一道底划，环抱绕字一圈，斜飞整幅上挑；横排、长横、竖幅三种排版再叠在任意写法上。</p>
+      <p>写法换的是墨：枯笔飞白、双钩中空、浮雕迎光、光绘余晖、签格围框、立体长影、故障错位、彩虹、荧光、礼花、网点、排线、贴纸。字形换的是字怎么长出来：原笔、连笔、线框、珠链，再加艺术签、回锋、环抱、斜飞。横排、长横、竖幅三种排版叠在任意写法上。</p>
     </article>
     <article>
       <span class="num">03</span>
       <h3>三种交付</h3>
       <p>位图、矢量与视频。全部在浏览器本地生成，文字不上传，关掉页面即无痕。</p>
     </article>
-  </section>
-
-</main>
-
-<footer class="foot">
-  <div class="foot-left">
-    <span class="brand-name">一笔签</span>
-    <span class="ver" id="verText">v1.5.0</span>
   </div>
-  <div class="foot-right">
-    <span>笔画数据 <a href="https://github.com/skishore/makemeahanzi" target="_blank" rel="noopener">Make Me a Hanzi</a></span>
-    <span>·</span>
-    <span><a href="https://github.com/wang-stares/yibisign/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a></span>
-  </div>
-</footer>
+</dialog>
 
 <noscript><p style="text-align:center;padding:24px">这个页面需要 JavaScript 才能书写。</p></noscript>
 

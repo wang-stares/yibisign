@@ -242,36 +242,59 @@ function swatchSvg(p) {
     </svg>`;
 }
 
+let activeGroup = 'all';
+
+/** 写法分组：全部 / 墨纸 / 笔法 … 只在这一排里切，不必滚一长条 */
+function renderGroupChips() {
+  const host = $('#presetGroups');
+  if (!host) return;
+  host.innerHTML = '';
+  const groups = [{ name: '全部', key: 'all', items: PRESETS }].concat(
+    PRESET_GROUPS.map((g) => ({ name: g.name, key: g.name, items: g.items })),
+  );
+  for (const g of groups) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.group = g.key;
+    btn.setAttribute('aria-pressed', String(g.key === activeGroup));
+    btn.textContent = g.name;
+    btn.title = `${g.items.length} 种`;
+    btn.addEventListener('click', () => {
+      if (activeGroup === g.key) return;
+      activeGroup = g.key;
+      host.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.group === g.key)));
+      renderPresets();
+      document.querySelector('.panel-body').scrollTop = 0;
+    });
+    host.appendChild(btn);
+  }
+}
+
 function renderPresets() {
   const host = $('#presets');
+  if (!host) return;
   host.innerHTML = '';
-  for (const group of PRESET_GROUPS) {
-    const label = document.createElement('p');
-    label.className = 'preset-group';
-    label.textContent = group.name;
-    host.appendChild(label);
-
-    for (const p of group.items) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'preset';
-      btn.dataset.id = p.id;
-      btn.setAttribute('aria-pressed', String(p.id === state.presetId));
-      btn.title = `${p.name} · ${p.tag}`;
-      btn.innerHTML = `
-        <span class="swatch" style="background:${p.bg}">${swatchSvg(p)}</span>
-        <span class="pname">${p.name}</span>`;
-      btn.addEventListener('click', () => {
-        if (state.presetId === p.id) return;
-        state.presetId = p.id;
-        host.querySelectorAll('.preset').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === p.id)));
-        syncPaper(p);
-        syncOrnBtn();
-        writeHash();
-        build();
-      });
-      host.appendChild(btn);
-    }
+  const list = activeGroup === 'all' ? PRESETS : PRESETS.filter((p) => p.group === activeGroup);
+  for (const p of list) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'preset';
+    btn.dataset.id = p.id;
+    btn.setAttribute('aria-pressed', String(p.id === state.presetId));
+    btn.title = `${p.name} · ${p.tag}`;
+    btn.innerHTML = `
+      <span class="swatch" style="background:${p.bg}">${swatchSvg(p)}</span>
+      <span class="pname">${p.name}</span>`;
+    btn.addEventListener('click', () => {
+      if (state.presetId === p.id) return;
+      state.presetId = p.id;
+      host.querySelectorAll('.preset').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === p.id)));
+      syncPaper(p);
+      syncOrnBtn();
+      writeHash();
+      build();
+    });
+    host.appendChild(btn);
   }
 }
 
@@ -609,53 +632,59 @@ function withBusy(label, fn) {
   };
 }
 
-/* 窄屏：量一次画案高度，Tab 条贴在它下面 */
-function initStageVar() {
-  const stage = document.querySelector('.stage-col');
-  if (!stage || !window.ResizeObserver) return;
-  const set = () => document.documentElement.style.setProperty('--stage-h', stage.offsetHeight + 'px');
-  set();
-  new ResizeObserver(set).observe(stage);
-  window.addEventListener('resize', set);
-}
+/* 分栏：写法 / 字形 / 导出 */
+let activateTab = () => {};
 
-/* 窄屏分栏：写法 / 调笔 / 导出 */
 function initTabs() {
-  const panel = $('#panel');
   const tabs = $('#tabs');
-  if (!panel || !tabs) return;
+  const panes = [...document.querySelectorAll('.pane[data-pane]')];
+  if (!tabs || !panes.length) return;
   const buttons = [...tabs.querySelectorAll('button[data-tab]')];
-  const sync = (name) => {
-    panel.dataset.tab = name;
+
+  activateTab = (name) => {
     buttons.forEach((b) => {
       const on = b.dataset.tab === name;
       b.setAttribute('aria-selected', on ? 'true' : 'false');
       b.tabIndex = on ? 0 : -1;
     });
+    panes.forEach((p) => { p.hidden = p.dataset.pane !== name; });
+    const body = $('#panePresets') && document.querySelector('.panel-body');
+    if (body) body.scrollTop = 0;
   };
+
   tabs.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-tab]');
     if (!btn) return;
-    const changed = panel.dataset.tab !== btn.dataset.tab;
-    sync(btn.dataset.tab);
-    // 切完把新内容顶到 Tab 条下沿：第一行就在眼前，纸面仍钉在上面
-    if (!changed) return;
-    const block = panel.querySelector(`.block[data-block="${btn.dataset.tab}"]`);
-    if (!block) return;
-    const stick = parseFloat(getComputedStyle(tabs).top) || 0;
-    const blockTop = block.getBoundingClientRect().top + window.scrollY;
-    const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-    const target = Math.min(Math.max(0, blockTop - stick - tabs.offsetHeight - 4), max);
-    if (Math.abs(window.scrollY - target) > 4) window.scrollTo({ top: target, behavior: 'smooth' });
+    activateTab(btn.dataset.tab);
   });
   tabs.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    const i = buttons.findIndex((b) => b.dataset.tab === panel.dataset.tab);
-    const next = buttons[(i + (e.key === 'ArrowRight' ? 1 : buttons.length - 1)) % buttons.length];
+    e.preventDefault();
+    const cur = buttons.findIndex((b) => b.getAttribute('aria-selected') === 'true');
+    const next = buttons[(cur + (e.key === 'ArrowRight' ? 1 : buttons.length - 1)) % buttons.length];
     next.focus();
-    sync(next.dataset.tab);
+    activateTab(next.dataset.tab);
   });
-  sync(panel.dataset.tab || 'presets');
+
+  const go = $('#goExportBtn');
+  if (go) go.addEventListener('click', () => activateTab('export'));
+
+  activateTab('presets');
+}
+
+/* 原理：右上角开一个安静的弹层 */
+function initAbout() {
+  const dlg = $('#aboutDialog');
+  if (!dlg) return;
+  const open = $('#aboutBtn');
+  const close = $('#aboutClose');
+  if (open) open.addEventListener('click', () => dlg.showModal());
+  if (close) close.addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', (e) => {
+    const r = dlg.getBoundingClientRect();
+    const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (!inside) dlg.close();
+  });
 }
 
 $('#replayBtn').addEventListener('click', () => {
@@ -686,13 +715,17 @@ $('#videoBtn').addEventListener('click', withBusy('正在录制书写过程…',
 /* 复制：给按钮一句即时反馈 */
 function flash(btn, text) {
   if (!btn) return;
-  const old = btn.dataset.label || btn.textContent;
-  btn.dataset.label = old;
-  btn.textContent = text;
+  const label = btn.querySelector('b');
+  const target = label || btn;
+  if (btn.dataset.flashing === '1') return;
+  btn.dataset.flashing = '1';
+  const old = target.textContent;
+  target.textContent = text;
   btn.classList.add('is-done');
   setTimeout(() => {
-    btn.textContent = old;
+    target.textContent = old;
     btn.classList.remove('is-done');
+    delete btn.dataset.flashing;
   }, 1400);
 }
 
@@ -747,9 +780,10 @@ async function showVersion() {
 
 async function main() {
   readHash();
+  renderGroupChips();
   renderPresets();
   initTabs();
-  initStageVar();
+  initAbout();
   syncPaper(PRESET_MAP[state.presetId] || PRESETS[0]);
 
   $('#textInput').value = state.text;
