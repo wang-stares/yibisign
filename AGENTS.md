@@ -20,10 +20,15 @@
   - `render.js` → Canvas，负责视频导出（快，且可精确控制帧）。
 - 改书写效果时两套都要同步，否则「看到的」和「导出的」会不一致。
 - 粒子（星尘 / 泼墨）只有一份物理：`particles.js` 的 `ParticleField`，`app.js` 画成 SVG `<circle>`、`render.js` 画到 Canvas，不要各写一套。
-- 一种写法 = 一组效果字段（`mode / bevel / specular / dry / trail / particles / splash / mirror / frame / sketch / comic / registers / extrude / glitch`），在 `presets.js` 里声明；engine 与 render 都按字段决定怎么画，**不按 id 写分支**。要加新写法，先想清楚它能不能拆成这些字段的组合。
+- 一种写法 = 一组效果字段（`mode / bevel / specular / dry / trail / particles / splash / mirror / frame / sketch / comic / registers / extrude / glitch / fill / sticker / tilt / ornamentSet`），在 `presets.js` 里声明；engine 与 render 都按字段决定怎么画，**不按 id 写分支**。要加新写法，先想清楚它能不能拆成这些字段的组合。
+  - `fill: {type:'dots'|'hatch', size, r, gap, width, angle}` —— 把墨色从渐变换成图案，SVG 走 `pattern`，Canvas 走 `makeFillPaint()`（4 倍分辨率 + `setTransform` 补偿），两边疏密必须一致。
+  - `sticker: 1` —— 同一批笔画再画一层白色加粗描边垫在下面，再整体投影。
+  - `tilt: -2.6` —— 整幅绕画布中心旋转的度数，`box` 要预留 `tiltPad`，否则四角会被切。
+  - `ornamentSet: 'heart'|'star'|'smile'` —— 装饰方案名，数据在 `js/ornaments.js`，写法只声明用哪一套。
 - 需要「整层墨再画一遍」的效果（长影 `extrude`、套色 `registers`、故障 `glitch`）走同一条路：`engine.js` 里 `layerShapes` 收集笔画几何，`makeLayer()` 复制一份挂不同滤镜，副本与主笔**共用同一批 mask**，所以写到哪副本跟到哪；`render.js` 里则是先全画进 `ink` 离屏，再 `blitTint()` 染色偏移。不要在滤镜里重复算遮罩。
 - 装饰层（签格框、结构辅助线、集中线、扫描线）必须在 `exportSvgNode()` 里推到终态：框用 `data-reveal` + `data-op`，辅助层用 `data-overlay`；笔尖组用 `class="pen"` 才能被剔除。加新装饰层时别只改屏幕。
 - 笔画数据在运行时按需拉取，仓库内不落地字形文件。
-- 预设面板按 `PRESET_GROUPS` 分组渲染，现在 6 组 × 3 种（3 列网格，所以分组里的数量要保持 3 的倍数，否则那一行会缺角）；卡片小样由 `app.js` 的 `swatchVariant()` 决定，新增写法要补一种小样，否则网格里看不出差别。
+- 装饰（爱心 / 星星 / 笑脸）是一套独立的路径数据（`js/ornaments.js` 的 `ORNAMENT_PARTS` / `ORNAMENT_SETS`），SVG 与 Canvas 共用同一份 `d`。摆放靠锚点（`top-center / top-left / top-right / over-end / seal-top / right / left / bottom-center`）在 `placeOrnament()` 里算，**画布边界必须把装饰的实际外沿（含 `float` 浮动幅度）算进去**，否则导出会被切边；每帧只改 `opacity` 与 `transform`，不要重建节点。
+- 预设面板按 `PRESET_GROUPS` 分组渲染，现在 8 组 × 3 种（3 列网格，所以分组里的数量要保持 3 的倍数，否则那一行会缺角）；卡片小样由 `app.js` 的 `swatchVariant()` 决定，新增写法要补一种小样，否则网格里看不出差别。
 - 新增写法的时长可能改变场景总长：签格画完才盖印，`frameStart` 之后的时间要算进 `duration`，`writeEnd` 只表示「字写完」。
-- 分享链接的 hash 参数是契约（`t` 文字、`s` 预设 id、`st` 落款开关），改参数名属于破坏性变更；删预设 id 要保留回落。
+- 分享链接的 hash 参数是契约（`t` 文字、`s` 预设 id、`v` 笔速、`w` 笔锋、`st` 落款开关、`or` 装饰），改参数名属于破坏性变更；删预设 id 要保留回落。

@@ -12,6 +12,7 @@
  */
 import { REVEAL_BAND } from './engine.js';
 import { ParticleField } from './particles.js';
+import { ORNAMENT_PARTS } from './ornaments.js';
 
 const ease = (t) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, t)));
 const TRAIL_LAG = 0.34;
@@ -119,6 +120,35 @@ const scanTile = (() => {
   return c;
 })();
 
+/** 把网点 / 排线做成 Canvas 的图案画笔（4 倍分辨率，避免导出时糊） */
+function makeFillPaint(c, fill, color) {
+  const T = fill.type === 'dots' ? (fill.size || 26) : (fill.gap || 15) * 2;
+  const SS = 4;
+  const tile = document.createElement('canvas');
+  tile.width = T * SS;
+  tile.height = T * SS;
+  const tc = tile.getContext('2d');
+  tc.fillStyle = color;
+  if (fill.type === 'dots') {
+    tc.beginPath();
+    tc.arc((T * SS) / 2, (T * SS) / 2, (fill.r || 6.4) * SS, 0, Math.PI * 2);
+    tc.fill();
+  } else {
+    const w = (fill.width || 5) * SS;
+    const gap = (fill.gap || 15) * SS;
+    tc.save();
+    tc.translate((T * SS) / 2, (T * SS) / 2);
+    tc.rotate((45 * Math.PI) / 180);
+    for (let x = -T * SS; x <= T * SS; x += gap) {
+      tc.fillRect(x - w / 2, -T * SS, w, T * SS * 2);
+    }
+    tc.restore();
+  }
+  const pat = c.createPattern(tile, 'repeat');
+  if (pat && pat.setTransform) pat.setTransform(new DOMMatrix([1 / SS, 0, 0, 1 / SS, 0, 0]));
+  return pat || color;
+}
+
 export function createRenderer(model) {
   const off = document.createElement('canvas');
   const octx = off.getContext('2d');
@@ -174,7 +204,16 @@ export function createRenderer(model) {
     const s = Math.min(W / box.w, H / box.h);
     const ox = -box.x * s + (W - box.w * s) / 2;
     const oy = -box.y * s + (H - box.h * s) / 2;
-    const apply = (c) => c.setTransform(s, 0, 0, s, ox, oy);
+    const apply = (c) => {
+      c.setTransform(s, 0, 0, s, ox, oy);
+      if (model.tilt) {
+        const tcx = box.x + box.w / 2;
+        const tcy = box.y + box.h / 2;
+        c.translate(tcx, tcy);
+        c.rotate((model.tilt * Math.PI) / 180);
+        c.translate(-tcx, -tcy);
+      }
+    };
 
     if (offW !== W || offH !== H) {
       for (const cv of [off, ink, mir, tmp]) { cv.width = W; cv.height = H; }
@@ -198,6 +237,7 @@ export function createRenderer(model) {
 
     const grad = dst.createLinearGradient(box.x, box.y, box.x + box.w * 0.72, box.y + box.h);
     preset.stops.forEach((c, i) => grad.addColorStop(i / Math.max(1, preset.stops.length - 1), c));
+    const paint = model.fill ? makeFillPaint(dst, model.fill, preset.stops[0]) : grad;
 
     if (useOff || burstPaths || sketchLines) apply(ctx);
 
@@ -251,10 +291,27 @@ export function createRenderer(model) {
       }
     }
 
+    let silDone = false;
     const paintBody = (c) => {
       if (!hasFull) return;
+      // 贴纸：白色刀模边 + 投影，垫在墨下面
+      if (model.sticker && !silDone) {
+        silDone = true;
+        c.save();
+        c.shadowColor = 'rgba(42, 39, 36, 0.32)';
+        c.shadowBlur = 14 * s;
+        c.shadowOffsetY = 22 * s;
+        c.fillStyle = '#ffffff';
+        c.strokeStyle = '#ffffff';
+        c.lineWidth = 58;
+        c.lineJoin = 'round';
+        c.lineCap = 'round';
+        c.fill(full, 'nonzero');
+        c.stroke(full);
+        c.restore();
+      }
       if (hollow) {
-        c.strokeStyle = grad;
+        c.strokeStyle = paint;
         c.lineWidth = 5;
         c.lineJoin = 'round';
         c.stroke(full);
@@ -275,10 +332,10 @@ export function createRenderer(model) {
         c.fill(full, 'nonzero');
         c.restore();
       }
-      c.fillStyle = grad;
+      c.fillStyle = paint;
       c.fill(full, 'nonzero');
       if (bold > 0) {
-        c.strokeStyle = grad;
+        c.strokeStyle = paint;
         c.lineWidth = bold;
         c.lineJoin = 'round';
         c.lineCap = 'round';
@@ -313,7 +370,7 @@ export function createRenderer(model) {
         octx.setTransform(1, 0, 0, 1, 0, 0);
         octx.clearRect(0, 0, W, H);
         apply(octx);
-        paintActive(octx, st, grad, 1);
+        paintActive(octx, st, paint, 1);
         const tp = Math.max(0, (p - TRAIL_LAG) / (1 - TRAIL_LAG));
         maskDash(octx, st, tp);
         dst.save();
@@ -328,7 +385,7 @@ export function createRenderer(model) {
       octx.setTransform(1, 0, 0, 1, 0, 0);
       octx.clearRect(0, 0, W, H);
       apply(octx);
-      paintActive(octx, st, grad, 1);
+      paintActive(octx, st, paint, 1);
       maskDash(octx, st, p);
 
       dst.setTransform(1, 0, 0, 1, 0, 0);
@@ -352,7 +409,7 @@ export function createRenderer(model) {
       octx.setTransform(1, 0, 0, 1, 0, 0);
       octx.clearRect(0, 0, W, H);
       apply(octx);
-      paintRun(octx, r, grad, head);
+      paintRun(octx, r, paint, head);
       maskGradient(octx, head);
 
       if (trail) {
@@ -362,7 +419,7 @@ export function createRenderer(model) {
         octx.globalCompositeOperation = 'source-over';
         octx.clearRect(0, 0, W, H);
         apply(octx);
-        paintRun(octx, r, grad, th);
+        paintRun(octx, r, paint, th);
         maskGradient(octx, th);
         dst.save();
         dst.globalAlpha = 0.5;
@@ -373,7 +430,7 @@ export function createRenderer(model) {
         apply(dst);
         octx.clearRect(0, 0, W, H);
         apply(octx);
-        paintRun(octx, r, grad, head);
+        paintRun(octx, r, paint, head);
         maskGradient(octx, head);
       }
 
@@ -463,7 +520,7 @@ export function createRenderer(model) {
       if (p <= 0) continue;
       ctx.save();
       ctx.globalAlpha = f.opacity * Math.min(1, p * 6);
-      ctx.strokeStyle = grad;
+      ctx.strokeStyle = paint;
       ctx.lineWidth = f.width;
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
@@ -520,6 +577,9 @@ export function createRenderer(model) {
 
     // —— 落款朱印 ——
     if (model.seal) drawSeal(ctx);
+
+    // —— 装饰：爱心 / 星星 / 笑脸 ——
+    if (fx && model.ornaments && model.ornaments.length) drawOrnaments(ctx, time);
 
     function blitTint(color, dx, dy, alpha) {
       tctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -624,6 +684,43 @@ export function createRenderer(model) {
         c.fill();
       }
       c.globalAlpha = 1;
+    }
+
+    function drawOrnaments(c, now) {
+      const pal = model.ornamentColors || { main: preset.accent, accent: preset.stops[0] };
+      for (const o of model.ornaments) {
+        const def = ORNAMENT_PARTS[o.kind];
+        if (!def) continue;
+        const p = Math.min(1, Math.max(0, (now - o.t0) / 0.42));
+        if (p <= 0) continue;
+        const sIn = (1 - Math.pow(1 - p, 3)) * (1 + 0.14 * Math.sin(p * Math.PI));
+        let alpha = Math.min(1, p * 2.4);
+        if (o.twinkle && p >= 1) alpha *= 0.62 + 0.38 * Math.sin(now * 3 + o.x * 0.02);
+        let oy = o.y;
+        if (o.float) oy += Math.sin(now * 1.7 + o.x * 0.01) * o.float * o.size;
+
+        c.save();
+        c.globalAlpha = alpha;
+        c.translate(o.x, oy);
+        c.rotate((o.rot * Math.PI) / 180);
+        const sc = (o.size / 100) * sIn;
+        c.scale(sc, sc);
+        c.translate(-50, -50);
+        for (const part of def.parts) {
+          const path = new Path2D(part.d);
+          if (part.mode === 'fill') {
+            c.fillStyle = part.role === 'accent' ? pal.accent : pal.main;
+            c.fill(path);
+          } else {
+            c.strokeStyle = pal.main;
+            c.lineWidth = part.width || 6;
+            c.lineCap = part.cap || 'butt';
+            c.lineJoin = 'round';
+            c.stroke(path);
+          }
+        }
+        c.restore();
+      }
     }
 
     function drawSeal(c) {

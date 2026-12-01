@@ -16,6 +16,10 @@
  *   registers —— 套色错位的偏移副本来（comic / glitch 共用）
  *   extrude   —— 立体：沿四十五度堆出长影
  *   glitch    —— 故障：横向错位切片、色散与扫描线
+ *   fill      —— 图案填墨：网点 / 排线 / 网格，换的是字的质感
+ *   sticker   —— 贴纸：白色刀模边 + 投影
+ *   tilt      —— 整幅微倾
+ *   ornamentSet —— 写完浮上来的装饰：爱心 / 星星 / 笑脸
  * 参数在 engine.js / render.js 里各实现一次（SVG 与 Canvas），共用同一份几何。
  */
 
@@ -303,6 +307,101 @@ export const PRESETS = [
     ],
     latinFont: '"Caveat", "Bradley Hand", cursive',
     accent: '#9ff2ff',
+  },
+
+  /* ---------------- 彩 · 饰 ---------------- */
+  {
+    id: 'heart',
+    name: '心动',
+    tag: '玫瑰 · 爱心',
+    group: '彩 · 饰',
+    paper: 'light',
+    bg: '#fdf0ef',
+    stops: ['#d1506b', '#a13250', '#c04a63'],
+    glow: 0.08,
+    rough: 0.85,
+    weight: 3,
+    ornamentSet: 'heart',
+    latinFont: '"Great Vibes", "Snell Roundhand", cursive',
+    accent: '#d1506b',
+  },
+  {
+    id: 'wish',
+    name: '星愿',
+    tag: '夜空 · 银星',
+    group: '彩 · 饰',
+    paper: 'dark',
+    bg: '#070b16',
+    stops: ['#f2f7ff', '#a8bfe0', '#ffffff'],
+    glow: 0.5,
+    rough: 0.3,
+    weight: 2,
+    ornamentSet: 'star',
+    latinFont: '"Great Vibes", "Snell Roundhand", cursive',
+    accent: '#dfe9ff',
+  },
+  {
+    id: 'smile',
+    name: '微笑',
+    tag: '奶油 · 笑脸',
+    group: '彩 · 饰',
+    paper: 'light',
+    bg: '#fdf6df',
+    stops: ['#2f6bd8', '#1a3f96'],
+    glow: 0.05,
+    rough: 0.8,
+    weight: 5,
+    ornamentSet: 'smile',
+    latinFont: '"Caveat", "Bradley Hand", cursive',
+    accent: '#2f6bd8',
+  },
+
+  /* ---------------- 印 · 样 ---------------- */
+  {
+    id: 'halftone',
+    name: '网点',
+    tag: '印刷 · 半调',
+    group: '印 · 样',
+    paper: 'light',
+    bg: '#f7f1e2',
+    stops: ['#141210', '#141210'],
+    glow: 0,
+    rough: 0.5,
+    weight: 6,
+    fill: { type: 'dots', size: 26, r: 6.4 },
+    latinFont: '"Great Vibes", "Snell Roundhand", cursive',
+    accent: '#141210',
+  },
+  {
+    id: 'hatch',
+    name: '排线',
+    tag: '铜版 · 斜纹',
+    group: '印 · 样',
+    paper: 'light',
+    bg: '#f4ecdb',
+    stops: ['#241f19', '#241f19'],
+    glow: 0.04,
+    rough: 0.7,
+    weight: 5,
+    fill: { type: 'hatch', gap: 15, width: 5, angle: 42 },
+    latinFont: '"Great Vibes", "Snell Roundhand", cursive',
+    accent: '#241f19',
+  },
+  {
+    id: 'sticker',
+    name: '贴纸',
+    tag: '刀模 · 投影',
+    group: '印 · 样',
+    paper: 'plain',
+    bg: '#ffffff',
+    stops: ['#2c46e6', '#16249c'],
+    glow: 0,
+    rough: 0.35,
+    weight: 7,
+    sticker: 1,
+    tilt: -2.6,
+    latinFont: '"Caveat", "Bradley Hand", cursive',
+    accent: '#2c46e6',
   },
 ];
 

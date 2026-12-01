@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>一笔签 · 创意签名生成器</title>
-<meta name="description" content="输入名字，挑一种写法，让签名按真实笔顺在纸上写完。十八种写法分六组：墨纸、笔法、光影、质感、版面与趣玩，涵盖枯笔飞白、双钩、浮雕、光绘、星尘、泼墨、水影、签格、结构、漫画、立体与故障，可导出 PNG、SVG 与书写视频。">
+<meta name="description" content="输入名字，挑一种写法，让签名按真实笔顺在纸上写完。二十四种写法分八组：墨纸、笔法、光影、质感、版面、趣玩、彩饰与印样，涵盖枯笔飞白、双钩、浮雕、光绘、星尘、水墨、签格、结构、漫画、立体、故障、网点、排线与贴纸，还能给任意写法加爱心、星星或笑脸，可导出 PNG、SVG 与书写视频。">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#f4efe4">
 <meta property="og:title" content="一笔签 · 创意签名生成器">
@@ -100,6 +100,16 @@
           <button id="sealBtn" class="chip" type="button" aria-pressed="true">盖</button>
           <span class="toggle-note">朱印 · 写完才落</span>
         </div>
+        <div class="toggle-row">
+          <span class="range-name">装饰</span>
+          <div class="chips" id="ornBtn">
+            <button class="chip" type="button" data-orn="none" aria-pressed="false">无</button>
+            <button class="chip" type="button" data-orn="heart" aria-pressed="false">爱心</button>
+            <button class="chip" type="button" data-orn="star" aria-pressed="false">星星</button>
+            <button class="chip" type="button" data-orn="smile" aria-pressed="false">笑脸</button>
+          </div>
+          <span class="toggle-note">可叠加到任意写法</span>
+        </div>
       </section>
 
       <section class="block">
@@ -125,8 +135,8 @@
     </article>
     <article>
       <span class="num">02</span>
-      <h3>十八种写法</h3>
-      <p>不止换色：枯笔把墨写在纸上裂成飞白，双钩只留轮廓，浮雕迎着光凸起，光绘拖出余晖，星尘与泼墨把笔尖的碎屑留在纸上，签格围一圈手绘的框，漫画压上集中线与网点，立体沿四十五度堆出长影，故障把字切成错位的横条。</p>
+      <h3>二十四种写法</h3>
+      <p>不止换色：枯笔把墨写在纸上裂成飞白，双钩只留轮廓，浮雕迎着光凸起，光绘拖出余晖，签格围一圈手绘的框，立体沿四十五度堆出长影，故障把字切成错位的横条；网点与排线直接把字形换成印刷的质感，贴纸给字压一道白色刀模边。写完还能落一枚朱印、浮上一颗爱心、星星或笑脸。</p>
     </article>
     <article>
       <span class="num">03</span>
@@ -140,7 +150,7 @@
 <footer class="foot">
   <div class="foot-left">
     <span class="brand-name">一笔签</span>
-    <span class="ver" id="verText">v1.1.0</span>
+    <span class="ver" id="verText">v1.2.0</span>
   </div>
   <div class="foot-right">
     <span>笔画数据 <a href="https://github.com/skishore/makemeahanzi" target="_blank" rel="noopener">Make Me a Hanzi</a></span>

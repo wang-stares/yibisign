@@ -15,6 +15,7 @@
  *   漫画（集中线 + 套色）、立体（长影）、故障（错位切片）、落款（朱印）。
  */
 import { isCJK, loadChars } from './hanzi.js';
+import { ORNAMENT_PARTS, ORNAMENT_SETS } from './ornaments.js';
 
 export const EM = 1024;        // 汉字数据设计尺寸
 export const BASELINE = 900;   // 数据坐标里的基线（y 轴向上）
@@ -182,7 +183,7 @@ function group(text) {
 
 /* ---------------- 场景构建 ---------------- */
 
-export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new Map(), seal = false }) {
+export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new Map(), seal = false, ornament = null }) {
   // 笔锋只往「粗」加：汉字墨形是字形轮廓本身，减细会让笔画破洞
   const bold = Math.max(0, preset.weight + (weight - 9) * 1.5);
   const items = group(text);
@@ -197,6 +198,9 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
   const glitch = preset.glitch > 0;
   const extrude = preset.extrude || null;
   const registers = preset.registers || [];
+  const fillMode = preset.fill ? preset.fill.type : null;
+  const sticker = !!preset.sticker;
+  const tilt = preset.tilt || 0;
 
   // —— 1. 横向排版 ——
   let cursor = 0;
@@ -240,13 +244,27 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
       `translate(${round(sealSpec.cx)} ${round(sealSpec.cy)}) rotate(-5) scale(${s.toFixed(3)})`;
   }
 
-  const pad = 68 + Math.max(0, bold) + (frame ? 76 : 0);
-  const box = {
-    x: -pad,
-    y: top - pad,
-    w: layoutW + pad * 2,
-    h: bottom - top + pad * 2,
-  };
+  const tiltPad = tilt ? Math.ceil(Math.abs(Math.sin((tilt * Math.PI) / 180)) * (layoutW / 2)) + 16 : 0;
+  let pad = 68 + Math.max(0, bold) + (frame ? 76 : 0) + tiltPad;
+  // —— 3.4 装饰：先算每个装饰挂在哪里，再把它算进画布的边界 ——
+  const ornSetName = ornament || preset.ornamentSet || 'none';
+  const ornaments = (ORNAMENT_SETS[ornSetName] || []).map((o) => placeOrnament(o, {
+    totalW, top, contentBottom, layoutW,
+  }));
+
+  let bx0 = -pad;
+  let by0 = top - pad;
+  let bx1 = layoutW + pad;
+  let by1 = bottom + pad;
+  for (const o of ornaments) {
+    // 装饰还会上下浮，边界要把浮动的幅度也算进去，否则导出会被切
+    const h = o.size * (0.54 + (o.float || 0));
+    bx0 = Math.min(bx0, o.x - h);
+    by0 = Math.min(by0, o.y - h);
+    bx1 = Math.max(bx1, o.x + h);
+    by1 = Math.max(by1, o.y + h);
+  }
+  const box = { x: bx0, y: by0, w: bx1 - bx0, h: by1 - by0 };
 
   // —— 3.5 装饰几何：签格 / 结构 / 集中线（屏幕与导出共用同一份路径） ——
   const frameSpecs = [];
@@ -294,6 +312,8 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
   if (extrude) defs.appendChild(buildExtrudeFilter(extrude));
   registers.forEach((r, i) => defs.appendChild(buildRegFilter(`reg-${i}`, r)));
   if (glitch) defs.appendChild(buildGlitchFilter());
+  if (fillMode) defs.appendChild(buildFillPattern(preset.fill, preset.stops[0]));
+  if (sticker) defs.appendChild(buildStickerFilter());
   if (comic) defs.appendChild(buildDotPattern());
   if (glitch) defs.appendChild(buildScanPattern());
 
@@ -319,8 +339,9 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
   let strokeId = 0;
   let seq = 0;
 
-  const inkFill = hollow ? 'none' : 'url(#ink-grad)';
-  const inkStroke = hollow ? 'url(#ink-grad)' : 'url(#ink-grad)';
+  const inkPaint = fillMode ? `url(#fill-${fillMode})` : 'url(#ink-grad)';
+  const inkFill = hollow ? 'none' : inkPaint;
+  const inkStroke = inkPaint;
 
   for (const item of laid) {
     if (item.type === 'hanzi' && item.data) {
@@ -604,6 +625,24 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
 
   svg.appendChild(medians);
   svg.appendChild(inkGroup);
+  if (sticker) {
+    // 白边刀模：同一批几何加粗描白，垫在墨下面，再整体投影
+    const sil = el('g', { filter: 'url(#sticker-fx)' });
+    for (const sh of layerShapes) {
+      const attrs = {
+        ...sh.attrs,
+        fill: sh.tag === 'path' ? '#ffffff' : 'none',
+        stroke: '#ffffff',
+        'stroke-width': '58',
+        'stroke-linejoin': 'round',
+        'stroke-linecap': 'round',
+      };
+      const node = el(sh.tag, attrs);
+      if (sh.text !== undefined) node.textContent = sh.text;
+      sil.appendChild(node);
+    }
+    svg.insertBefore(sil, inkGroup);
+  }
 
   // 故障：把墨层切几条横带，各自错开——这一下才像信号断掉
   const glitchBands = [];
@@ -711,6 +750,26 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
     defs.appendChild(buildSealFilter());
   }
 
+  // —— 7.5 装饰：写完浮上来 ——
+  let ornEnd = 0;
+  const ornNodes = ornaments.map((o) => {
+    const def = ORNAMENT_PARTS[o.kind];
+    if (!def) return null;
+    const g = el('g', { opacity: '0' });
+    for (const part of def.parts) {
+      g.appendChild(el('path', {
+        d: part.d,
+        fill: part.mode === 'fill' ? (part.role === 'accent' ? preset.stops[0] : preset.accent) : 'none',
+        stroke: part.mode === 'stroke' ? preset.accent : 'none',
+        'stroke-width': String(part.width || 0),
+        'stroke-linecap': part.cap || 'butt',
+        'stroke-linejoin': 'round',
+      }));
+    }
+    svg.appendChild(g);
+    return g;
+  });
+
   // —— 8. 笔尖（跟着字数放大，短名字里不显得虚） ——
   const penScale = Math.max(1, totalW / 1600);
   const pen = el('g', { class: 'pen', opacity: '0' });
@@ -749,13 +808,30 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
     for (const r of latinRuns) { r.t0 *= k; r.dur *= k; }
   }
   const writeEnd = baseDuration * k;
+  // 装饰在字写完后再一个个浮上来
+  const ornAt = writeEnd + 0.06;
+  for (const o of ornaments) {
+    o.t0 = ornAt + (o.delay || 0);
+    ornEnd = Math.max(ornEnd, o.t0 + 0.5);
+  }
   const frameStart = writeEnd + 0.04;
   const frameEnd = frame
     ? frameStart + Math.max(...frameSpecs.map((f) => f.t0 + f.dur))
     : writeEnd;
-  const tail = Math.max(writeEnd, frameEnd + 0.12);
+  const tail = Math.max(writeEnd, frameEnd + 0.12, ornEnd + 0.08);
   if (sealGroup) sealAt = tail + 0.1;
   const duration = sealGroup ? sealAt + 0.42 : tail;
+
+  // 整幅微倾：像随手贴歪的贴纸
+  if (tilt) {
+    const cx0 = box.x + box.w / 2;
+    const cy0 = box.y + box.h / 2;
+    const wrap = el('g', { transform: `rotate(${tilt} ${round(cx0)} ${round(cy0)})` });
+    for (const node of Array.from(svg.childNodes)) {
+      if (node.nodeName !== 'defs') wrap.appendChild(node);
+    }
+    svg.appendChild(wrap);
+  }
 
   /* ---------------- 每帧更新 ---------------- */
 
@@ -882,6 +958,22 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
       }
     }
 
+    // 装饰：字写完才浮上来。爱心慢慢漂，星星一闪一闪
+    for (let i = 0; i < ornaments.length; i += 1) {
+      const o = ornaments[i];
+      const node = ornNodes[i];
+      if (!node) continue;
+      const p = Math.min(1, Math.max(0, (time - o.t0) / 0.42));
+      const sIn = p <= 0 ? 0 : (1 - Math.pow(1 - p, 3)) * (1 + 0.14 * Math.sin(p * Math.PI));
+      let alpha = Math.min(1, p * 2.4);
+      if (o.twinkle && p >= 1) alpha *= 0.62 + 0.38 * Math.sin(time * 3 + o.x * 0.02);
+      let oy = o.y;
+      if (o.float) oy += Math.sin(time * 1.7 + o.x * 0.01) * o.float * o.size;
+      node.setAttribute('opacity', String(round(alpha)));
+      node.setAttribute('transform',
+        `translate(${round(o.x)} ${round(oy)}) rotate(${round(o.rot)}) scale(${((o.size / 100) * sIn).toFixed(4)}) translate(-50 -50)`);
+    }
+
     if (activePoint && time < writeEnd) {
       pen.setAttribute('opacity', '1');
       pen.setAttribute('transform', `translate(${round(activePoint[0])} ${round(activePoint[1])})`);
@@ -935,7 +1027,12 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
       box, preset, bold, duration, writeEnd, baseline: BASELINE,
       strokes, runs: latinRuns, seal: sealSpec, hollow, trail, mirror,
       mirrorAxis: contentBottom, sealAt, penScale,
-      dry, glitch,
+      dry, glitch, tilt, sticker, fill: preset.fill || null,
+      ornaments: ornaments.map((o) => ({
+        kind: o.kind, x: o.x, y: o.y, size: o.size, rot: o.rot,
+        t0: o.t0, float: o.float || 0, twinkle: o.twinkle || 0,
+      })),
+      ornamentColors: { main: preset.accent, accent: preset.stops[0] },
       frame: { start: frameStart, items: frameItems.map((f) => ({
         d: f.d, len: f.len, t0: f.t0, dur: f.dur, width: f.width, opacity: f.opacity,
       })) },
@@ -954,6 +1051,89 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
 const math1 = (n) => (Math.round(n * 10) / 10).toString();
 
 /* ---------------- 滤镜 ---------------- */
+
+/**
+ * 装饰挂在哪儿：锚点相对正文来算，所以换字数也不会跑位。
+ * 返回 { x, y, size, ... }
+ */
+function placeOrnament(o, m) {
+  const size = o.size * EM;
+  let x = m.totalW / 2;
+  let y = m.top;
+  switch (o.anchor) {
+    case 'top-center':
+      y = m.top - size * 0.42;
+      break;
+    case 'top-left':
+      x = size * 0.5;
+      y = m.top + size * 0.34;
+      break;
+    case 'top-right':
+      x = m.totalW - size * 0.5;
+      y = m.top + size * 0.38;
+      break;
+    case 'right':
+      x = m.layoutW + size * 0.52;
+      y = (m.top + m.contentBottom) / 2 - size * 0.3;
+      break;
+    case 'left':
+      x = -size * 0.5;
+      y = (m.top + m.contentBottom) / 2 - size * 0.3;
+      break;
+    case 'over-end':
+      x = m.totalW * 0.84;
+      y = m.top - size * 0.32;
+      break;
+    case 'seal-top':
+      x = m.layoutW - size * 0.5;
+      y = m.top - size * 0.34;
+      break;
+    case 'bottom-center':
+      y = m.contentBottom + size * 0.5;
+      break;
+    default:
+      break;
+  }
+  x += (o.dx || 0) * m.totalW;
+  y += (o.dy || 0) * EM;
+  return { ...o, x, y, size, rot: o.rot || 0 };
+}
+
+/** 图案填墨：网点 / 排线 */
+function buildFillPattern(fill, color) {
+  const id = `fill-${fill.type}`;
+  if (fill.type === 'dots') {
+    const size = fill.size || 26;
+    const pat = el('pattern', {
+      id, width: String(size), height: String(size), patternUnits: 'userSpaceOnUse',
+    });
+    pat.appendChild(el('circle', {
+      cx: String(size / 2), cy: String(size / 2), r: String(fill.r || 6.4), fill: color,
+    }));
+    return pat;
+  }
+  const gap = fill.gap || 15;
+  const pat = el('pattern', {
+    id, width: String(gap), height: String(gap), patternUnits: 'userSpaceOnUse',
+    patternTransform: `rotate(${fill.angle || 42})`,
+  });
+  pat.appendChild(el('rect', {
+    x: '0', y: '0', width: String(fill.width || 5), height: String(gap), fill: color,
+  }));
+  return pat;
+}
+
+/** 贴纸的投影 */
+function buildStickerFilter() {
+  const f = el('filter', {
+    id: 'sticker-fx', x: '-15%', y: '-15%', width: '130%', height: '135%',
+    'color-interpolation-filters': 'sRGB',
+  });
+  f.appendChild(el('feDropShadow', {
+    dx: '0', dy: '22', stdDeviation: '14', 'flood-color': '#2a2724', 'flood-opacity': '0.32',
+  }));
+  return f;
+}
 
 function buildFilter(preset) {
   const f = el('filter', {

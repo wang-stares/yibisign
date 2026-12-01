@@ -3,6 +3,7 @@ import { buildScene, Player } from './engine.js';
 import { ParticleField } from './particles.js';
 import { loadChars } from './hanzi.js';
 import { savePng, saveSvg, recordVideo } from './exporter.js';
+import { ORNAMENT_PARTS } from './ornaments.js';
 
 const $ = (sel) => document.querySelector(sel);
 const NS = 'http://www.w3.org/2000/svg';
@@ -16,6 +17,7 @@ const state = {
   speed: 1,
   weight: 9,
   seal: true,
+  ornament: null,   // null = 跟随写法自带
 };
 
 let scene = null;
@@ -33,6 +35,8 @@ function readHash() {
     if (params.get('v')) state.speed = clamp(parseFloat(params.get('v')) || 1, 0.5, 2.2);
     if (params.get('w')) state.weight = clamp(parseInt(params.get('w'), 10) || 9, 0, 26);
     if (params.get('st') === '0') state.seal = false;
+    const or = params.get('or');
+    if (or === 'none' || or === 'heart' || or === 'star' || or === 'smile') state.ornament = or;
   } catch (_) { /* 忽略非法参数 */ }
 }
 
@@ -43,6 +47,7 @@ function writeHash() {
   if (state.speed !== 1) params.set('v', String(state.speed));
   if (state.weight !== 9) params.set('w', String(state.weight));
   if (!state.seal) params.set('st', '0');
+  if (state.ornament) params.set('or', state.ornament);
   history.replaceState(null, '', '#' + params.toString());
 }
 
@@ -57,6 +62,11 @@ function status(msg) {
 
 /** 卡片里那条小样，要能一眼看出这种写法跟别的不一样 */
 function swatchVariant(p) {
+  if (p.sticker) return 'sticker';
+  if (p.fill) return p.fill.type === 'dots' ? 'halftone' : 'hatch';
+  if (p.ornamentSet === 'heart') return 'heart';
+  if (p.ornamentSet === 'star') return 'star';
+  if (p.ornamentSet === 'smile') return 'smile';
   if (p.mode === 'hollow') return 'hollow';
   if (p.particles > 0) return 'dots';
   if (p.splash > 0) return 'splash';
@@ -78,11 +88,38 @@ function swatchSvg(p) {
   const v = swatchVariant(p);
   const base = `fill="none" stroke="url(#sg-${p.id})" stroke-linecap="round" stroke-linejoin="round"`;
 
+  // 装饰小样：把同一份路径缩到卡片右上角
+  const ornIcon = (kind, x, y, size, color) => {
+    const def = ORNAMENT_PARTS[kind];
+    if (!def) return '';
+    const k = size / def.box;
+    const parts = def.parts.map((pt) => (pt.mode === 'fill'
+      ? `<path d="${pt.d}" fill="${pt.role === 'accent' ? '#fff8ee' : color}"/>`
+      : `<path d="${pt.d}" fill="none" stroke="${color}" stroke-width="${pt.width}" stroke-linecap="round"/>`)).join('');
+    return `<g transform="translate(${x} ${y}) scale(${k}) translate(-50 -50)">${parts}</g>`;
+  };
+
   let body = v === 'dry'
     ? `<path d="${SWATCH_PATH}" fill="none" stroke="url(#sg-${p.id})" stroke-width="3"
          stroke-linecap="butt" stroke-linejoin="round" stroke-dasharray="3.4 2.1"/>`
     : `<path d="${SWATCH_PATH}" ${base} stroke-width="${v === 'hollow' ? '1.2' : '2.8'}"
       ${v === 'dots' ? 'stroke-dasharray="0.6 3.6"' : ''}/>`;
+
+  if (v === 'halftone' || v === 'hatch') {
+    body = `<path d="${SWATCH_PATH}" fill="url(#fp-${p.id})" stroke="url(#fp-${p.id})"
+      stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+  } else if (v === 'sticker') {
+    body = `<g filter="url(#sh-${p.id})">
+      <path d="${SWATCH_PATH}" fill="none" stroke="#fff" stroke-width="7"
+        stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="${SWATCH_PATH}" ${base} stroke-width="2.8"/></g>`;
+  } else if (v === 'heart') {
+    body += ornIcon('heart', 30, 8.5, 13, p.accent) + ornIcon('heart', 40, 15, 6.5, p.accent);
+  } else if (v === 'star') {
+    body += ornIcon('sparkle', 39, 8, 9, p.accent) + ornIcon('star', 31, 7.5, 7, p.accent);
+  } else if (v === 'smile') {
+    body += ornIcon('smiley', 38.5, 9.5, 12, p.accent);
+  }
 
   if (v === 'frame') {
     body += `
@@ -129,10 +166,25 @@ function swatchSvg(p) {
     body += `<rect x="3" y="2.5" width="42" height="27" fill="url(#dots-${p.id})" opacity=".5"/>`;
   }
 
-  const extra = v === 'comic'
-    ? `<pattern id="dots-${p.id}" width="3.4" height="3.4" patternUnits="userSpaceOnUse">
-         <circle cx="1.7" cy="1.7" r=".62" fill="#141210" fill-opacity=".34"/></pattern>`
-    : '';
+  const extraParts = [];
+  if (v === 'comic') {
+    extraParts.push(`<pattern id="dots-${p.id}" width="3.4" height="3.4" patternUnits="userSpaceOnUse">
+         <circle cx="1.7" cy="1.7" r=".62" fill="#141210" fill-opacity=".34"/></pattern>`);
+  }
+  if (v === 'halftone') {
+    extraParts.push(`<pattern id="fp-${p.id}" width="2.4" height="2.4" patternUnits="userSpaceOnUse">
+         <circle cx="1.2" cy="1.2" r=".7" fill="${p.stops[0]}"/></pattern>`);
+  }
+  if (v === 'hatch') {
+    extraParts.push(`<pattern id="fp-${p.id}" width="1.9" height="1.9" patternUnits="userSpaceOnUse"
+         patternTransform="rotate(40)">
+         <rect x="0" y="0" width=".8" height="1.9" fill="${p.stops[0]}"/></pattern>`);
+  }
+  if (v === 'sticker') {
+    extraParts.push(`<filter id="sh-${p.id}" x="-30%" y="-30%" width="160%" height="180%">
+         <feDropShadow dx="0" dy="1.2" stdDeviation=".9" flood-color="#2a2724" flood-opacity=".35"/></filter>`);
+  }
+  const extra = extraParts.join('');
 
   return `<svg viewBox="0 0 48 32" aria-hidden="true" preserveAspectRatio="xMidYMid meet">
       <defs><linearGradient id="sg-${p.id}" x1="0" y1="0" x2="1" y2="1">${stops}</linearGradient>${extra}</defs>
@@ -164,6 +216,7 @@ function renderPresets() {
         state.presetId = p.id;
         host.querySelectorAll('.preset').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === p.id)));
         syncPaper(p);
+        syncOrnBtn();
         writeHash();
         build();
       });
@@ -300,7 +353,8 @@ async function build({ autoplay = true } = {}) {
   let next;
   try {
     next = buildScene({
-      text, preset, weight: state.weight, speed: state.speed, charMap, seal: state.seal,
+      text, preset, weight: state.weight, speed: state.speed, charMap,
+      seal: state.seal, ornament: state.ornament,
     });
   } catch (err) {
     console.error(err);
@@ -336,6 +390,7 @@ function mount(next) {
       status(`写完 · ${scene.strokeCount} 笔`);
     },
   });
+  window.__player = player; // 调试用：自动化里可以停住播放
 }
 
 /* ---------------- 输入 ---------------- */
@@ -411,6 +466,26 @@ sealBtn.addEventListener('click', () => {
   syncSealBtn();
   writeHash();
   build();
+});
+
+const ornBtns = Array.from(document.querySelectorAll('#ornBtn .chip'));
+function currentOrn() {
+  const preset = PRESET_MAP[state.presetId] || PRESETS[0];
+  return state.ornament || preset.ornamentSet || 'none';
+}
+function syncOrnBtn() {
+  const cur = currentOrn();
+  ornBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.orn === cur)));
+}
+ornBtns.forEach((b) => {
+  b.addEventListener('click', () => {
+    const next = b.dataset.orn;
+    if (currentOrn() === next && state.ornament === next) return;
+    state.ornament = next;
+    syncOrnBtn();
+    writeHash();
+    build();
+  });
 });
 
 /* ---------------- 导出 ---------------- */
@@ -505,6 +580,7 @@ async function main() {
   $('#weight').value = String(state.weight);
   $('#weightOut').textContent = weightLabel(state.weight);
   syncSealBtn();
+  syncOrnBtn();
 
   showVersion();
   status('正在加载字体…');
@@ -522,9 +598,10 @@ async function main() {
 
   // 手动改地址栏里的参数（分享链接）时同步重建
   window.addEventListener('hashchange', () => {
-    const before = `${state.text}|${state.presetId}|${state.speed}|${state.weight}|${state.seal}`;
+    const sig = () => `${state.text}|${state.presetId}|${state.speed}|${state.weight}|${state.seal}|${state.ornament}`;
+    const before = sig();
     readHash();
-    const after = `${state.text}|${state.presetId}|${state.speed}|${state.weight}|${state.seal}`;
+    const after = sig();
     if (before === after) return;
     $('#textInput').value = state.text;
     $('#charCount').textContent = String([...state.text].length);
@@ -533,6 +610,7 @@ async function main() {
     $('#weight').value = String(state.weight);
     $('#weightOut').textContent = weightLabel(state.weight);
     syncSealBtn();
+    syncOrnBtn();
     renderPresets();
     syncPaper(PRESET_MAP[state.presetId] || PRESETS[0]);
     build();
