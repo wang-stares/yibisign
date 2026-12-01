@@ -471,6 +471,7 @@ export const FORMS = [
   { id: 'link', name: '连笔', tag: '牵丝 · 提按', note: '笔画之间带牵丝，一路连到底，末尾压一道收笔横' },
   { id: 'wire', name: '线框', tag: '双线 · 管字', note: '沿笔骨走一圈管，外壁是墨、内里掏空' },
   { id: 'bead', name: '珠链', tag: '串珠 · 渐次', note: '笔骨串成一挂珠子，随书写一颗颗亮起来' },
+  { id: 'art', name: '艺术签', tag: '起笔 · 收锋', note: '起笔绕一个回环落第一笔，字有大有小，末笔甩出长尾' },
 ];
 
 export const LAYOUT_MAP = Object.fromEntries(LAYOUTS.map((l) => [l.id, l]));

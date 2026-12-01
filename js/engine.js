@@ -206,7 +206,8 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
   const link = form === 'link';
   const wire = form === 'wire';
   const bead = form === 'bead';
-  const skeleton = link || wire || bead;
+  const art = form === 'art';
+  const skeleton = link || wire || bead || art;
   // 排版：横排 / 长横 / 竖幅
   const swash = layout === 'swash';
   const vertical = layout === 'vertical';
@@ -284,6 +285,12 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
   let by0 = top - pad - (swash ? 96 : 0);
   let bx1 = layoutW + pad;
   let by1 = bottom + pad + (link ? 150 : 0);
+  // 艺术签的起笔回环与长尾都伸到字外，边界得先让出来
+  if (art) {
+    bx0 -= 430;
+    by1 += 330;
+    bx1 += 760;
+  }
   for (const o of ornaments) {
     // 装饰还会上下浮，边界要把浮动的幅度也算进去，否则导出会被切
     const h = o.size * (0.54 + (o.float || 0));
@@ -293,6 +300,12 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
     by1 = Math.max(by1, o.y + h);
   }
   const box = { x: bx0, y: by0, w: bx1 - bx0, h: by1 - by0 };
+  // 艺术签的长尾要一路甩到右下角，印就挪到框内下沿，像签完顺手盖的
+  if (art && sealSpec) {
+    const padS = 96;
+    sealSpec.cx = bx1 - padS - sealSpec.size / 2;
+    sealSpec.cy = by1 - padS - sealSpec.size / 2;
+  }
 
   // —— 3.5 装饰几何：签格 / 结构 / 集中线（屏幕与导出共用同一份路径） ——
   const frameSpecs = [];
@@ -398,6 +411,9 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
   let strokeId = 0;
   let seq = 0;
 
+  // 艺术签要把笔画重排，得先知道哪些是汉字、各在第几个
+  const hanziItems = laid.filter((it) => it.type === 'hanzi' && it.data);
+
   const inkPaint = fillMode ? `url(#fill-${fillMode})` : 'url(#ink-grad)';
   const inkFill = hollow ? 'none' : inkPaint;
   const inkStroke = inkPaint;
@@ -411,7 +427,28 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
         if (!outline || !raw || !raw.length) return;
 
         const pts = raw.map(([x, y]) => [item.x + x, baseY - y]);
-        if (skeleton) { skeletonStrokes.push(pts); return; }
+        if (skeleton) {
+          // 艺术签：首字放大、中间略小、末字回一点，重心高低错开。
+          // 真正的艺术签不是等大的字排一排，而是有大有小、有起有伏。
+          if (art) {
+            const hi = hanziItems.indexOf(item);
+            const n = hanziItems.length;
+            // 一路收下去，再隔字错一点重心：不是等大排一排
+            const scale = n <= 1 ? 1.1
+              : 1.15 - 0.2 * (hi / (n - 1)) + (hi % 2 ? -0.03 : 0.03);
+            const dy = n <= 1 ? 0 : (hi === 0 ? -6 : (hi % 2 ? 20 : -18));
+            const cy = baseY - EM * 0.45;
+            const cx = item.x + item.w / 2;
+            // 竖幅时重心高低换成左右错位，竖列才不会歪
+            skeletonStrokes.push(pts.map(([x, y]) => [
+              cx + (x - cx) * scale + (vertical ? dy : 0),
+              cy + (y - cy) * scale + (vertical ? 0 : dy),
+            ]));
+          } else {
+            skeletonStrokes.push(pts);
+          }
+          return;
+        }
         const { d: md, len, cum } = polyline(pts);
         const id = `md-${strokeId}`;
         const path = el('path', { id, d: md, fill: 'none' });
@@ -636,7 +673,65 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
     }
   }
 
-  // —— 字形：连笔 / 线框 / 珠链 ——
+  // 艺术签的起笔与收锋：左边绕一个回环落进第一笔，末尾甩一条长尾再勾回来
+  function artFlourish(sp) {
+    if (sp.length < 2) return sp;
+    const p0 = sp[0];
+    // 末笔常带一个回勾（竖钩之类），尾巴要往右走就得先把这个勾让掉，否则接口会绞成一团
+    let cut = sp.length - 1;
+    while (cut > 4 && sp[cut][0] - sp[cut - 1][0] < 2) cut -= 1;
+    sp = sp.slice(0, cut + 1);
+    const last = sp[cut];
+    // 名字越短，回环与长尾按比例收一点，免得短名字被花尾压住
+    const k = Math.min(1.12, Math.max(0.6, totalW / 3150));
+    // 起笔是绕出去的一个回环，一圈半收进来，落成第一笔
+    const loopC = [p0[0] - 118 * k, p0[1] - 46 * k];
+    const R = 136 * k;
+    const a0 = Math.PI * 0.78;
+    const turns = 1.34;
+    const N = 30;
+    const tilt = -0.22;
+    const entry = [];
+    // 单字不绕回环，只留长尾——一个字绕一圈会读成字母
+    const withLoop = hanziItems.length > 1;
+    for (let i = 0; withLoop && i <= N; i += 1) {
+      const t = i / N;
+      const a = a0 - turns * Math.PI * 2 * t;
+      const rr = 1 - 0.6 * t;
+      const ex = Math.cos(a) * R * 1.16 * rr;
+      const ey = Math.sin(a) * R * 0.86 * rr;
+      entry.push([
+        loopC[0] + ex * Math.cos(tilt) - ey * Math.sin(tilt),
+        loopC[1] + ex * Math.sin(tilt) + ey * Math.cos(tilt),
+        0.8,
+      ]);
+    }
+    entry.push([p0[0] - 40 * k, p0[1] + 26 * k, 0.86], [p0[0], p0[1], 1]);
+    // 顺着最后一笔的出笔方向起尾，直接拐会打结
+    const bp = sp[Math.max(0, sp.length - 8)];
+    let dx = last[0] - bp[0];
+    let dy = last[1] - bp[1];
+    const dl = Math.hypot(dx, dy) || 1;
+    dx /= dl; dy /= dl;
+    // 收笔若往回勾，尾巴还是朝右走，不然会绕成一个圈
+    if (dx < 0.25) { dx = 1; dy = Math.max(-0.35, Math.min(0.6, dy)); }
+    const tail = crSamples([
+      last,
+      [last[0] + dx * 150 * k, last[1] + dy * 150 * k],
+      [last[0] + 380 * k, last[1] + 176 * k],
+      [last[0] + 620 * k, last[1] + 88 * k],
+      [last[0] + 660 * k, last[1] - 84 * k],
+    ], 10);
+    // 长尾越到末端越细，收在一点上
+    const M = tail.length;
+    tail.forEach((q, i) => {
+      const k = i / Math.max(1, M - 1);
+      q[2] = 1 - 0.62 * Math.pow(k, 1.6);
+    });
+    return [...entry, ...sp, ...tail];
+  }
+
+  // —— 字形：连笔 / 线框 / 珠链 / 艺术签 ——
   // 同一批笔骨，三种「写出来」的方式：连成一条、做成双线管、串成珠子。
   let ribbon = null;
   let wireSpec = null;
@@ -644,13 +739,14 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
   let skelNode = null;
   let skelDur = 0;
   if (skeleton && skeletonStrokes.length) {
-    const sp = ribbonSamples(smoothSkeleton(joinSkeleton(skeletonStrokes), bead ? 4 : 2));
+    let sp = ribbonSamples(smoothSkeleton(joinSkeleton(skeletonStrokes, art ? 0.5 : 0.22, art), bead ? 4 : (art ? 3 : 2)));
+    if (art) sp = artFlourish(smoothHair(sp, 6));
     if (sp.length > 1) {
       const dLine = splinePath(sp);
 
-      if (link) {
+      if (link || art) {
         // 连笔：整幅只有一条线，线身按行进方向收放，像笔尖落纸再提起
-        const w = 36 + Math.max(0, bold) * 0.8;
+        const w = (art ? 46 : 36) + Math.max(0, bold) * 0.8;
         const dFill = ribbonOutline(sp, w);
         const rmask = el('mask', {
           id: 'ribbon-mask', maskUnits: 'userSpaceOnUse',
@@ -1464,6 +1560,34 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
  * 把逐笔的笔骨接成一串。
  * 笔与笔之间不直勾勾连过去，而是提笔带一小段弧——连笔才有「牵丝」的意思。
  */
+// Catmull-Rom 穿点取点：艺术签的起笔与长尾都是先给几个关键点，再取成可描的折线
+function crSamples(points, per) {
+  const P = [points[0], ...points, points[points.length - 1]];
+  const out = [];
+  for (let i = 1; i < P.length - 2; i += 1) {
+    const p0 = P[i - 1];
+    const p1 = P[i];
+    const p2 = P[i + 1];
+    const p3 = P[i + 2];
+    for (let k = 0; k < per; k += 1) {
+      const t = k / per;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      out.push([
+        0.5 * (2 * p1[0] + (-p0[0] + p2[0]) * t
+          + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2
+          + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3),
+        0.5 * (2 * p1[1] + (-p0[1] + p2[1]) * t
+          + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2
+          + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3),
+        1,
+      ]);
+    }
+  }
+  out.push([points[points.length - 1][0], points[points.length - 1][1], 1]);
+  return out;
+}
+
 // 笔骨是从笔画里量出来的中轴，本身有点毛；骨架要顺，先过几遍滑动平均
 function smoothSkeleton(pts, passes) {
   let cur = pts;
@@ -1478,16 +1602,53 @@ function smoothSkeleton(pts, passes) {
   return cur;
 }
 
-function joinSkeleton(strokes) {
+// 牵丝到笔画之间，线宽是跳变的；跳得太急，两侧的偏移线会交叉成一个小结。
+// 把 hair 沿弧长抹一遍，宽窄就顺下去了。
+function smoothHair(sp, radius = 5) {
+  const out = sp.map(q => [q[0], q[1], q[2] == null ? 1 : q[2]]);
+  for (let i = 0; i < out.length; i += 1) {
+    let sum = 0;
+    let wt = 0;
+    for (let j = -radius; j <= radius; j += 1) {
+      const k = i + j;
+      if (k < 0 || k >= out.length) continue;
+      const w = radius + 1 - Math.abs(j);
+      sum += out[k][2] * w;
+      wt += w;
+    }
+    out[i][2] = sum / wt;
+  }
+  return out;
+}
+
+// 每一笔的两头收细一点，笔尖才不是齐头的记号笔
+function taperHair(t, base) {
+  const inK = Math.max(0, (0.16 - t) / 0.16);
+  const outK = Math.max(0, (t - 0.68) / 0.32);
+  return base * (1 - 0.34 * inK - 0.46 * outK * outK);
+}
+
+function joinSkeleton(strokes, hair = 0.22, taper = false) {
   const out = [];
+  let prev = null;
   strokes.forEach((pts, i) => {
     if (!pts || !pts.length) return;
     if (i > 0 && out.length) {
       const a = out[out.length - 1];
       const b = pts[0];
       const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      // 掉头接笔（下一笔的起笔在上一笔后面）会绞出一个小圈：
+      // 这一小段就把笔提起来，只留一根发丝，圈还在但不显眼
+      let joinHair = taper ? 0.14 : hair;
+      if (taper && prev && prev.length > 2) {
+        const q = prev[prev.length - 3];
+        const ix = a[0] - q[0];
+        const iy = a[1] - q[1];
+        const il = Math.hypot(ix, iy) || 1;
+        if ((ix / il) * (b[0] - a[0]) / d + (iy / il) * (b[1] - a[1]) / d > 0.2) joinHair = taper ? 0.55 : hair;
+      }
       if (d > 1.5) {
-        const bend = Math.min(30, d * 0.18) * (i % 2 ? 1 : -1);
+        const bend = (taper ? Math.min(72, d * 0.55) : Math.min(30, d * 0.18)) * (i % 2 ? 1 : -1);
         const nx = -(b[1] - a[1]) / d;
         const ny = (b[0] - a[0]) / d;
         const cx = (a[0] + b[0]) / 2 + nx * bend;
@@ -1499,12 +1660,16 @@ function joinSkeleton(strokes) {
           out.push([
             mt * mt * a[0] + 2 * mt * t * cx + t * t * b[0],
             mt * mt * a[1] + 2 * mt * t * cy + t * t * b[1],
-            0.22,
+            joinHair,
           ]);
         }
       }
     }
-    for (const pt of pts) out.push([pt[0], pt[1], 1]);
+    pts.forEach((pt, j) => {
+      const t = pts.length > 1 ? j / (pts.length - 1) : 0.5;
+      out.push([pt[0], pt[1], taper ? taperHair(t, 1) : 1]);
+    });
+    prev = pts;
   });
   return out;
 }
