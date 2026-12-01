@@ -400,8 +400,15 @@ export function createRenderer(model) {
         octx.stroke(ribbonItem.line);
         octx.setLineDash([]);
         octx.globalCompositeOperation = 'source-in';
-        octx.fillStyle = paint;
-        octx.fill(ribbonItem.fill);
+        if (hollow) {
+          octx.strokeStyle = paint;
+          octx.lineWidth = 5.5;
+          octx.lineJoin = 'round';
+          octx.stroke(ribbonItem.fill);
+        } else {
+          octx.fillStyle = paint;
+          octx.fill(ribbonItem.fill);
+        }
         octx.globalCompositeOperation = 'source-over';
         blit(dst);
       }

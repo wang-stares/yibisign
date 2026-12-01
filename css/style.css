@@ -501,7 +501,7 @@ a { color: inherit; }
 /* 竖幅：画纸换成竖的，像一张立起来的条幅 */
 .stage-col[data-ratio="portrait"] .paper-inner { aspect-ratio: var(--ratio, .75); }
 .stage-col[data-ratio="portrait"] .paper {
-  max-width: min(100%, calc(76vh * var(--ratio, .75)));
+  max-width: min(100%, calc(68vh * var(--ratio, .75)));
   margin: 0 auto;
 }
 .chips { display: flex; gap: 5px; flex-wrap: wrap; }

@@ -183,7 +183,7 @@ function group(text) {
 
 /* ---------------- 场景构建 ---------------- */
 
-export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new Map(), seal = false, ornament = null }) {
+export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 1, charMap = new Map(), seal = false, ornament = null }) {
   // 笔锋只往「粗」加：汉字墨形是字形轮廓本身，减细会让笔画破洞
   const bold = Math.max(0, preset.weight + (weight - 9) * 1.5);
   const items = group(text);
@@ -201,9 +201,10 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
   const fillMode = preset.fill ? preset.fill.type : null;
   const sticker = !!preset.sticker;
   const tilt = preset.tilt || 0;
-  const cursive = !!preset.cursive;
-  const swash = !!preset.swash;
-  const vertical = !!preset.vertical;
+  // 排版是独立于写法的一层：同一个「墨韵」也能换成一笔、长横或竖幅
+  const cursive = layout === 'cursive';
+  const swash = layout === 'swash';
+  const vertical = layout === 'vertical';
 
   // —— 1. 横向排版 ——
   let cursor = 0;
@@ -623,8 +624,14 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
       rmask.appendChild(mnode);
       defs.appendChild(rmask);
 
-      const fillNode = el('path', { d: dFill, fill: 'url(#ink-grad)', mask: 'url(#ribbon-mask)' });
+      // 一笔线穿的是写法的墨：双钩时只剩两条边，网点/排线时换成图案
+      const ribbonAttrs = hollow
+        ? { d: dFill, fill: 'none', stroke: inkPaint, 'stroke-width': '5.5', 'stroke-linejoin': 'round' }
+        : { d: dFill, fill: inkPaint };
+      const fillNode = el('path', { ...ribbonAttrs, mask: 'url(#ribbon-mask)' });
       inkGroup.appendChild(fillNode);
+      // 一笔不是逐个笔画，贴纸刀模 / 长影 / 套色要单独把它算进几何副本
+      layerShapes.push({ tag: 'path', attrs: ribbonAttrs });
 
       const len = Math.max(1, mnode.getTotalLength());
       mnode.setAttribute('stroke-dasharray', `${math1(len)} ${math1(len)}`);
@@ -644,7 +651,7 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
       + `${round(totalW * 0.66)} ${round(top - 40)} ${round(totalW + 46)} ${round(top + 12)}`
       + ` C ${round(totalW + 74)} ${round(top + 2)} ${round(totalW + 78)} ${round(top - 30)} ${round(totalW + 54)} ${round(top - 52)}`;
     swashNode = el('path', {
-      d, fill: 'none', stroke: 'url(#ink-grad)', 'stroke-width': '30',
+      d, fill: 'none', stroke: inkPaint, 'stroke-width': '30',
       'stroke-linecap': 'round', 'stroke-dasharray': '0 1000000', 'stroke-dashoffset': '0',
       'data-reveal': '1',
     });
@@ -829,7 +836,7 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
     const d = `M -18 ${round(uy - 14)} C ${round(totalW * 0.34)} ${round(uy + 14)} `
       + `${round(totalW * 0.68)} ${round(uy + 4)} ${round(totalW * 0.9)} ${round(uy - 22)}`;
     underNode = el('path', {
-      d, fill: 'none', stroke: 'url(#ink-grad)', 'stroke-width': '15',
+      d, fill: 'none', stroke: inkPaint, 'stroke-width': '15',
       'stroke-linecap': 'round', 'stroke-dasharray': '0 1000000', 'stroke-dashoffset': '0',
       'data-reveal': '1',
     });
@@ -1150,6 +1157,7 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
     finish,
     pen,
     preset,
+    layout,
     text,
     bold,
     strokeCount: ribbon ? 1 : strokes.length,
@@ -1157,7 +1165,7 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
     seal: sealSpec,
     // 给 Canvas 渲染器（视频导出）用的同一份几何
     model: {
-      box, preset, bold, duration, writeEnd, baseline: BASELINE,
+      box, preset, layout, bold, duration, writeEnd, baseline: BASELINE,
       strokes, runs: latinRuns, seal: sealSpec, hollow, trail, mirror,
       mirrorAxis: contentBottom, sealAt, penScale,
       ribbon: ribbon

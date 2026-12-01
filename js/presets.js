@@ -404,53 +404,17 @@ export const PRESETS = [
     accent: '#2c46e6',
   },
 
-  /* ---------------- 型 · 构 ---------------- */
-  {
-    id: 'cursive',
-    name: '一笔',
-    tag: '单线 · 连写',
-    group: '型 · 构',
-    paper: 'plain',
-    bg: '#fbf9f4',
-    stops: ['#1c1a17', '#1c1a17'],
-    glow: 0,
-    rough: 0.5,
-    weight: 0,
-    cursive: 1,
-    latinFont: '"Great Vibes", "Snell Roundhand", cursive',
-    accent: '#1c1a17',
-  },
-  {
-    id: 'swash',
-    name: '长横',
-    tag: '一笔 · 贯顶',
-    group: '型 · 构',
-    paper: 'light',
-    bg: '#faf6ee',
-    stops: ['#1d1a16', '#1d1a16'],
-    glow: 0.03,
-    rough: 0.7,
-    weight: 2,
-    swash: 1,
-    latinFont: '"Great Vibes", "Snell Roundhand", cursive',
-    accent: '#1d1a16',
-  },
-  {
-    id: 'vertical',
-    name: '竖幅',
-    tag: '竖排 · 落款',
-    group: '型 · 构',
-    paper: 'light',
-    bg: '#f8f3e8',
-    stops: ['#1b1814', '#1b1814'],
-    glow: 0.04,
-    rough: 0.6,
-    weight: 3,
-    vertical: 1,
-    latinFont: '"Great Vibes", "Snell Roundhand", cursive',
-    accent: '#1b1814',
-  },
 ];
+
+/** 排版：叠在任意写法之上的一层「怎么摆」，不是第 25/26/27 种写法 */
+export const LAYOUTS = [
+  { id: 'flow', name: '横排', tag: '横写 · 居中', note: '默认，字从左往右写' },
+  { id: 'cursive', name: '一笔', tag: '单线 · 连写', note: '整幅只落一条线，末尾压一道收笔横' },
+  { id: 'swash', name: '长横', tag: '一笔 · 贯顶', note: '先起手一道长弧，字写在线下' },
+  { id: 'vertical', name: '竖幅', tag: '竖排 · 落款', note: '竖排成条幅，纸也跟着立起来' },
+];
+
+export const LAYOUT_MAP = Object.fromEntries(LAYOUTS.map((l) => [l.id, l]));
 
 export const PRESET_MAP = Object.fromEntries(PRESETS.map((p) => [p.id, p]));
 

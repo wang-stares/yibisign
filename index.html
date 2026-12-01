@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>一笔签 · 创意签名生成器</title>
-<meta name="description" content="输入名字，挑一种写法，让签名按真实笔顺在纸上写完。二十七种写法分九组：墨纸、笔法、光影、质感、版面、趣玩、彩饰、印样与型构，涵盖枯笔飞白、双钩、浮雕、光绘、星尘、水墨、签格、结构、漫画、立体、故障、网点、排线、贴纸，以及连笔单线、长横贯顶、竖排条幅三种构图，还能给任意写法加爱心、星星或笑脸，可导出 PNG、SVG 与书写视频。">
+<meta name="description" content="输入名字，挑一种写法，让签名按真实笔顺在纸上写完。二十四种写法分八组：墨纸、笔法、光影、质感、版面、趣玩、彩饰与印样，涵盖枯笔飞白、双钩、浮雕、光绘、星尘、水墨、签格、结构、漫画、立体、故障、网点、排线与贴纸；另有横排、一笔、长横、竖幅四种排版，可叠在任意写法上，还能加爱心、星星或笑脸，可导出 PNG、SVG 与书写视频。">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#f4efe4">
 <meta property="og:title" content="一笔签 · 创意签名生成器">
@@ -96,6 +96,16 @@
           <output id="weightOut">中</output>
         </label>
         <div class="toggle-row">
+          <span class="range-name">排版</span>
+          <div class="chips" id="layBtn">
+            <button class="chip" type="button" data-lay="flow" aria-pressed="true">横排</button>
+            <button class="chip" type="button" data-lay="cursive" aria-pressed="false">一笔</button>
+            <button class="chip" type="button" data-lay="swash" aria-pressed="false">长横</button>
+            <button class="chip" type="button" data-lay="vertical" aria-pressed="false">竖幅</button>
+          </div>
+          <span class="toggle-note">叠在任意写法上</span>
+        </div>
+        <div class="toggle-row">
           <span class="range-name">落款</span>
           <button id="sealBtn" class="chip" type="button" aria-pressed="true">盖</button>
           <span class="toggle-note">朱印 · 写完才落</span>
@@ -135,8 +145,8 @@
     </article>
     <article>
       <span class="num">02</span>
-      <h3>二十七种写法</h3>
-      <p>不止换色：枯笔把墨写在纸上裂成飞白，双钩只留轮廓，浮雕迎着光凸起，光绘拖出余晖，签格围一圈手绘的框，立体沿四十五度堆出长影，故障把字切成错位的横条；网点与排线直接把字形换成印刷的质感，贴纸给字压一道白色刀模边；一笔只落一条线连到底，长横先起手一道长弧，竖幅把名字立成一张条幅。写完还能落一枚朱印、浮上一颗爱心、星星或笑脸。</p>
+      <h3>二十四种写法 · 四种排版</h3>
+      <p>不止换色：枯笔把墨写在纸上裂成飞白，双钩只留轮廓，浮雕迎着光凸起，光绘拖出余晖，签格围一圈手绘的框，立体沿四十五度堆出长影，故障把字切成错位的横条；网点与排线直接把字形换成印刷的质感，贴纸给字压一道白色刀模边；写法之外还有排版：横排、一笔、长横、竖幅，叠在任意一种写法上都能用，墨韵可以竖排，朱砂可以一笔。写完还能落一枚朱印、浮上一颗爱心、星星或笑脸。</p>
     </article>
     <article>
       <span class="num">03</span>
@@ -150,7 +160,7 @@
 <footer class="foot">
   <div class="foot-left">
     <span class="brand-name">一笔签</span>
-    <span class="ver" id="verText">v1.3.0</span>
+    <span class="ver" id="verText">v1.4.0</span>
   </div>
   <div class="foot-right">
     <span>笔画数据 <a href="https://github.com/skishore/makemeahanzi" target="_blank" rel="noopener">Make Me a Hanzi</a></span>

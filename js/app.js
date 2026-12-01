@@ -1,4 +1,4 @@
-import { PRESET_GROUPS, PRESET_MAP, PRESETS, SWATCH_PATH } from './presets.js';
+import { PRESET_GROUPS, PRESET_MAP, PRESETS, LAYOUTS, LAYOUT_MAP, SWATCH_PATH } from './presets.js';
 import { buildScene, Player } from './engine.js';
 import { ParticleField } from './particles.js';
 import { loadChars } from './hanzi.js';
@@ -14,6 +14,7 @@ const DEFAULT_TEXT = '陈砚清';
 const state = {
   text: DEFAULT_TEXT,
   presetId: 'ink',
+  layout: 'flow',
   speed: 1,
   weight: 9,
   seal: true,
@@ -31,7 +32,11 @@ function readHash() {
   try {
     const params = new URLSearchParams(location.hash.replace(/^#/, ''));
     if (params.get('t')) state.text = params.get('t').slice(0, MAX_LEN);
-    if (params.get('s') && PRESET_MAP[params.get('s')]) state.presetId = params.get('s');
+    const sid = params.get('s');
+    if (sid && PRESET_MAP[sid]) state.presetId = sid;
+    else if (sid && LAYOUT_MAP[sid]) state.layout = sid;   // v1.3 的旧链接
+    const lay = params.get('lay');
+    if (lay && LAYOUT_MAP[lay]) state.layout = lay;
     if (params.get('v')) state.speed = clamp(parseFloat(params.get('v')) || 1, 0.5, 2.2);
     if (params.get('w')) state.weight = clamp(parseInt(params.get('w'), 10) || 9, 0, 26);
     if (params.get('st') === '0') state.seal = false;
@@ -48,6 +53,7 @@ function writeHash() {
   if (state.weight !== 9) params.set('w', String(state.weight));
   if (!state.seal) params.set('st', '0');
   if (state.ornament) params.set('or', state.ornament);
+  if (state.layout !== 'flow') params.set('lay', state.layout);
   history.replaceState(null, '', '#' + params.toString());
 }
 
@@ -62,9 +68,6 @@ function status(msg) {
 
 /** 卡片里那条小样，要能一眼看出这种写法跟别的不一样 */
 function swatchVariant(p) {
-  if (p.cursive) return 'cursive';
-  if (p.swash) return 'swash';
-  if (p.vertical) return 'vertical';
   if (p.sticker) return 'sticker';
   if (p.fill) return p.fill.type === 'dots' ? 'halftone' : 'hatch';
   if (p.ornamentSet === 'heart') return 'heart';
@@ -251,7 +254,10 @@ function syncPaper(preset) {
   } else {
     paper.style.background = '';
   }
-  $('#paperTag').textContent = `${preset.name} · ${preset.tag}`;
+  const lay = LAYOUT_MAP[state.layout];
+  $('#paperTag').textContent = state.layout === 'flow'
+    ? `${preset.name} · ${preset.tag}`
+    : `${preset.name} · ${lay.name} · ${lay.tag}`;
 }
 
 /* ---------------- 粒子层（星尘 / 泼墨） ---------------- */
@@ -371,7 +377,7 @@ async function build({ autoplay = true } = {}) {
   try {
     next = buildScene({
       text, preset, weight: state.weight, speed: state.speed, charMap,
-      seal: state.seal, ornament: state.ornament,
+      seal: state.seal, ornament: state.ornament, layout: state.layout,
     });
   } catch (err) {
     console.error(err);
@@ -404,7 +410,7 @@ function mount(next) {
     const r = Math.min(0.82, Math.max(0.4, next.box.w / next.box.h));
     stage.style.setProperty('--ratio', r.toFixed(3));
     // 竖幅只有真的竖起来（全是汉字）才换竖纸；混了西文会退回横排
-    stage.dataset.ratio = next.preset && next.preset.vertical && next.box.h > next.box.w
+    stage.dataset.ratio = next.layout === 'vertical' && next.box.h > next.box.w
       ? 'portrait' : 'landscape';
   } // 调试用：方便在控制台/自动化里读当前场景
   fx.attach(next.svg, next);
@@ -513,6 +519,22 @@ ornBtns.forEach((b) => {
   });
 });
 
+/* ---------------- 排版（叠在任意写法上） ---------------- */
+
+const layBtns = Array.from(document.querySelectorAll('#layBtn .chip'));
+function syncLayBtn() {
+  layBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lay === state.layout)));
+}
+layBtns.forEach((b) => {
+  b.addEventListener('click', () => {
+    if (state.layout === b.dataset.lay) return;
+    state.layout = b.dataset.lay;
+    syncLayBtn();
+    writeHash();
+    build();
+  });
+});
+
 /* ---------------- 导出 ---------------- */
 
 function withBusy(label, fn) {
@@ -606,6 +628,7 @@ async function main() {
   $('#weightOut').textContent = weightLabel(state.weight);
   syncSealBtn();
   syncOrnBtn();
+  syncLayBtn();
 
   showVersion();
   status('正在加载字体…');
@@ -623,7 +646,7 @@ async function main() {
 
   // 手动改地址栏里的参数（分享链接）时同步重建
   window.addEventListener('hashchange', () => {
-    const sig = () => `${state.text}|${state.presetId}|${state.speed}|${state.weight}|${state.seal}|${state.ornament}`;
+    const sig = () => `${state.text}|${state.presetId}|${state.layout}|${state.speed}|${state.weight}|${state.seal}|${state.ornament}`;
     const before = sig();
     readHash();
     const after = sig();
@@ -636,6 +659,7 @@ async function main() {
     $('#weightOut').textContent = weightLabel(state.weight);
     syncSealBtn();
     syncOrnBtn();
+    syncLayBtn();
     renderPresets();
     syncPaper(PRESET_MAP[state.presetId] || PRESETS[0]);
     build();
