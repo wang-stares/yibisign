@@ -183,7 +183,7 @@ function group(text) {
 
 /* ---------------- 场景构建 ---------------- */
 
-export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 1, charMap = new Map(), seal = false, ornament = null }) {
+export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight = 0, speed = 1, charMap = new Map(), seal = false, ornament = null }) {
   // 笔锋只往「粗」加：汉字墨形是字形轮廓本身，减细会让笔画破洞
   const bold = Math.max(0, preset.weight + (weight - 9) * 1.5);
   const items = group(text);
@@ -202,8 +202,12 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
   const sticker = !!preset.sticker;
   const tilt = preset.tilt || 0;
   const band = preset.band || null;
-  // 排版是独立于写法的一层：同一个「墨韵」也能换成一笔、长横或竖幅
-  const cursive = layout === 'cursive';
+  // 字形是与写法正交的一层：同一份笔骨，能换成连笔、线框或珠链
+  const link = form === 'link';
+  const wire = form === 'wire';
+  const bead = form === 'bead';
+  const skeleton = link || wire || bead;
+  // 排版：横排 / 长横 / 竖幅
   const swash = layout === 'swash';
   const vertical = layout === 'vertical';
 
@@ -279,7 +283,7 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
   let bx0 = -pad;
   let by0 = top - pad - (swash ? 96 : 0);
   let bx1 = layoutW + pad;
-  let by1 = bottom + pad + (cursive ? 150 : 0);
+  let by1 = bottom + pad + (link ? 150 : 0);
   for (const o of ornaments) {
     // 装饰还会上下浮，边界要把浮动的幅度也算进去，否则导出会被切
     const h = o.size * (0.54 + (o.float || 0));
@@ -390,7 +394,7 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
   const strokes = [];
   const latinRuns = [];
   const medians = el('g', {});
-  const ribbonPts = [];
+  const skeletonStrokes = [];   // 骨架：逐笔的笔骨点，连笔 / 线框 / 珠链共用
   let strokeId = 0;
   let seq = 0;
 
@@ -407,7 +411,7 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
         if (!outline || !raw || !raw.length) return;
 
         const pts = raw.map(([x, y]) => [item.x + x, baseY - y]);
-        if (cursive) { ribbonPts.push(...pts); return; }
+        if (skeleton) { skeletonStrokes.push(pts); return; }
         const { d: md, len, cum } = polyline(pts);
         const id = `md-${strokeId}`;
         const path = el('path', { id, d: md, fill: 'none' });
@@ -632,45 +636,149 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
     }
   }
 
-  // 一笔：整幅只有一条线，从第一个笔骨点一路连到最后一笔
-  // 线身按行进方向收放（中间实、两头轻），像笔尖落纸再提起
+  // —— 字形：连笔 / 线框 / 珠链 ——
+  // 同一批笔骨，三种「写出来」的方式：连成一条、做成双线管、串成珠子。
   let ribbon = null;
-  if (cursive && ribbonPts.length > 1) {
-    const sp = ribbonSamples(ribbonPts);
+  let wireSpec = null;
+  let beadSpec = null;
+  let skelNode = null;
+  let skelDur = 0;
+  if (skeleton && skeletonStrokes.length) {
+    const sp = ribbonSamples(smoothSkeleton(joinSkeleton(skeletonStrokes), bead ? 4 : 2));
     if (sp.length > 1) {
-      const w = 36 + Math.max(0, bold) * 0.8;
       const dLine = splinePath(sp);
-      const dFill = ribbonOutline(sp, w);
-      const rmask = el('mask', {
-        id: 'ribbon-mask', maskUnits: 'userSpaceOnUse',
-        x: round(bx0 - 40), y: round(by0 - 40),
-        width: round(box.w + 80), height: round(box.h + 80),
-      });
-      const mnode = el('path', {
-        d: dLine, fill: 'none', stroke: '#fff', 'stroke-width': String(round(w * 2.2)),
-        'stroke-linecap': 'round', 'stroke-linejoin': 'round',
-        'stroke-dasharray': '0 1000000', 'stroke-dashoffset': '0',
-        'data-reveal': '1',
-      });
-      rmask.appendChild(mnode);
-      defs.appendChild(rmask);
 
-      // 一笔线穿的是写法的墨：双钩时只剩两条边，网点/排线时换成图案
-      const ribbonAttrs = hollow
-        ? { d: dFill, fill: 'none', stroke: inkPaint, 'stroke-width': '5.5', 'stroke-linejoin': 'round' }
-        : { d: dFill, fill: inkPaint };
-      const fillNode = el('path', { ...ribbonAttrs, mask: 'url(#ribbon-mask)' });
-      inkGroup.appendChild(fillNode);
-      // 一笔不是逐个笔画，贴纸刀模 / 长影 / 套色要单独把它算进几何副本
-      layerShapes.push({ tag: 'path', attrs: ribbonAttrs });
+      if (link) {
+        // 连笔：整幅只有一条线，线身按行进方向收放，像笔尖落纸再提起
+        const w = 36 + Math.max(0, bold) * 0.8;
+        const dFill = ribbonOutline(sp, w);
+        const rmask = el('mask', {
+          id: 'ribbon-mask', maskUnits: 'userSpaceOnUse',
+          x: round(bx0 - 40), y: round(by0 - 40),
+          width: round(box.w + 80), height: round(box.h + 80),
+        });
+        const mnode = el('path', {
+          d: dLine, fill: 'none', stroke: '#fff', 'stroke-width': String(round(w * 2.2)),
+          'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+          'stroke-dasharray': '0 1000000', 'stroke-dashoffset': '0',
+          'data-reveal': '1',
+        });
+        rmask.appendChild(mnode);
+        defs.appendChild(rmask);
 
-      const len = Math.max(1, mnode.getTotalLength());
-      mnode.setAttribute('stroke-dasharray', `${math1(len)} ${math1(len)}`);
-      mnode.setAttribute('stroke-dashoffset', math1(len));
-      ribbon = {
-        node: mnode, fill: fillNode, d: dLine, fillD: dFill, len, width: Math.round(w),
-        dur: Math.max(1.6, len * 0.00016),
-      };
+        // 一笔线穿的是写法的墨：双钩时只剩两条边，网点/排线时换成图案
+        const ribbonAttrs = hollow
+          ? { d: dFill, fill: 'none', stroke: inkPaint, 'stroke-width': '5.5', 'stroke-linejoin': 'round' }
+          : { d: dFill, fill: inkPaint };
+        const fillNode = el('path', { ...ribbonAttrs, mask: 'url(#ribbon-mask)' });
+        inkGroup.appendChild(fillNode);
+        layerShapes.push({ tag: 'path', attrs: ribbonAttrs });
+
+        const len = Math.max(1, mnode.getTotalLength());
+        mnode.setAttribute('stroke-dasharray', `${math1(len)} ${math1(len)}`);
+        mnode.setAttribute('stroke-dashoffset', math1(len));
+        ribbon = {
+          node: mnode, fill: fillNode, d: dLine, fillD: dFill, len, width: Math.round(w),
+          dur: Math.max(1.6, len * 0.00016),
+        };
+        skelNode = mnode;
+        skelDur = ribbon.dur;
+      } else if (wire) {
+        // 线框：沿笔骨走一根管。先糊一根实心粗线，再把内腔挖掉，
+        // 这样笔画自己跟自己交叉的地方，管壁也是连着的。
+        const W = 30 + Math.max(0, bold) * 0.7;
+        // 双钩本来就是空心字，叠线框时把管壁收细，两层「空」才叠得住
+        const wall = hollow ? Math.max(2.2, W * 0.12) : Math.max(4, W * 0.34);
+
+        const hmask = el('mask', {
+          id: 'wire-hole', maskUnits: 'userSpaceOnUse',
+          x: round(bx0 - 40), y: round(by0 - 40),
+          width: round(box.w + 80), height: round(box.h + 80),
+        });
+        hmask.appendChild(el('rect', {
+          x: round(bx0 - 40), y: round(by0 - 40),
+          width: round(box.w + 80), height: round(box.h + 80), fill: '#fff',
+        }));
+        hmask.appendChild(el('path', {
+          d: dLine, fill: 'none', stroke: '#000',
+          'stroke-width': math1(Math.max(1, W - wall * 2)),
+          'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+        }));
+        defs.appendChild(hmask);
+
+        const wmask = el('mask', {
+          id: 'wire-mask', maskUnits: 'userSpaceOnUse',
+          x: round(bx0 - 40), y: round(by0 - 40),
+          width: round(box.w + 80), height: round(box.h + 80),
+        });
+        wmask.appendChild(el('rect', {
+          x: round(bx0 - 40), y: round(by0 - 40),
+          width: round(box.w + 80), height: round(box.h + 80), fill: '#000',
+        }));
+        const wnode = el('path', {
+          d: dLine, fill: 'none', stroke: '#fff', 'stroke-width': String(round(W * 2)),
+          'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+          'stroke-dasharray': '0 1000000', 'stroke-dashoffset': '0',
+          'data-reveal': '1',
+        });
+        wmask.appendChild(wnode);
+        defs.appendChild(wmask);
+
+        const tubeAttrs = {
+          d: dLine, fill: 'none', stroke: inkPaint, 'stroke-width': math1(W),
+          'stroke-linecap': 'round', 'stroke-linejoin': 'round', mask: 'url(#wire-hole)',
+        };
+        const wireGroup = el('g', { mask: 'url(#wire-mask)' });
+        wireGroup.appendChild(el('path', tubeAttrs));
+        inkGroup.appendChild(wireGroup);
+        layerShapes.push({ tag: 'path', attrs: tubeAttrs });
+
+        const len = Math.max(1, wnode.getTotalLength());
+        wnode.setAttribute('stroke-dasharray', `${math1(len)} ${math1(len)}`);
+        wnode.setAttribute('stroke-dashoffset', math1(len));
+        wireSpec = {
+          node: wnode, d: dLine, len, width: Math.round(W), wall: Math.round(wall),
+          dur: Math.max(1.7, len * 0.00017),
+        };
+        skelNode = wnode;
+        skelDur = wireSpec.dur;
+      } else {
+        // 珠链：把笔骨换成一条珠串——圆头虚线，珠子之间留出呼吸
+        const R = 19 + Math.max(0, bold) * 0.4;
+        const gap = R * 3.9;
+        const bmask = el('mask', {
+          id: 'bead-mask', maskUnits: 'userSpaceOnUse',
+          x: round(bx0 - 40), y: round(by0 - 40),
+          width: round(box.w + 80), height: round(box.h + 80),
+        });
+        const bnode = el('path', {
+          d: dLine, fill: 'none', stroke: '#fff', 'stroke-width': String(round(R * 2.6)),
+          'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+          'stroke-dasharray': '0 1000000', 'stroke-dashoffset': '0',
+          'data-reveal': '1',
+        });
+        bmask.appendChild(bnode);
+        defs.appendChild(bmask);
+
+        const beadAttrs = {
+          d: dLine, fill: 'none', stroke: inkPaint, 'stroke-width': math1(R * 2),
+          'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+          'stroke-dasharray': `0 ${math1(gap)}`, mask: 'url(#bead-mask)',
+        };
+        inkGroup.appendChild(el('path', beadAttrs));
+        layerShapes.push({ tag: 'path', attrs: beadAttrs });
+
+        const len = Math.max(1, bnode.getTotalLength());
+        bnode.setAttribute('stroke-dasharray', `${math1(len)} ${math1(len)}`);
+        bnode.setAttribute('stroke-dashoffset', math1(len));
+        beadSpec = {
+          node: bnode, d: dLine, len, radius: Math.round(R), gap: Math.round(gap),
+          count: Math.max(1, Math.round(len / gap)),
+          dur: Math.max(1.7, len * 0.00017),
+        };
+        skelNode = bnode;
+        skelDur = beadSpec.dur;
+      }
     }
   }
 
@@ -787,11 +895,15 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
     // 白边刀模：同一批几何加粗描白，垫在墨下面，再整体投影
     const sil = el('g', { filter: 'url(#sticker-fx)' });
     for (const sh of layerShapes) {
+      // 珠链本身是一串虚线圆点，白边只能按它自己的宽度加一点，
+      // 一律按 58 加粗会把珠子糊成一团白。
+      const dashed = Boolean(sh.attrs['stroke-dasharray']);
+      const ownW = parseFloat(sh.attrs['stroke-width']) || 0;
       const attrs = {
         ...sh.attrs,
         fill: sh.tag === 'path' ? '#ffffff' : 'none',
         stroke: '#ffffff',
-        'stroke-width': '58',
+        'stroke-width': dashed ? String(round(ownW * 1.32)) : '58',
         'stroke-linejoin': 'round',
         'stroke-linecap': 'round',
       };
@@ -903,7 +1015,7 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
   let underNode = null;
   let underLen = 0;
   let underDur = 0;
-  if (cursive && ribbon) {
+  if (link && ribbon) {
     const uy = contentBottom + 96;
     const d = `M -18 ${round(uy - 14)} C ${round(totalW * 0.34)} ${round(uy + 14)} `
       + `${round(totalW * 0.68)} ${round(uy + 4)} ${round(totalW * 0.9)} ${round(uy - 22)}`;
@@ -984,7 +1096,7 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
     for (const s of strokes) s.t0 += swashLead;
     for (const r of latinRuns) r.t0 += swashLead;
   }
-  const baseDuration = cursive && ribbon ? ribbon.dur : Math.max(t + swashLead, 0.4);
+  const baseDuration = skelDur || Math.max(t + swashLead, 0.4);
   const k = speed > 0 && speed !== 1 ? 1 / speed : 1;
   if (k !== 1) {
     for (const s of strokes) { s.t0 *= k; s.dur *= k; }
@@ -1221,12 +1333,14 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
         `translate(${round(o.x)} ${round(oy)}) rotate(${round(o.rot)}) scale(${((o.size / 100) * sIn).toFixed(4)}) translate(-50 -50)`);
     }
 
-    // 一笔：线自己长出来，笔尖就是线的尽头
-    if (ribbon) {
-      const p = Math.min(1, Math.max(0, time / (ribbon.dur * k)));
-      ribbon.node.setAttribute('stroke-dashoffset', String(round(ribbon.len * (1 - ease(p)))));
-      if (time < ribbon.dur * k) {
-        const pt = ribbon.node.getPointAtLength(ribbon.len * ease(p));
+    // 字形：线自己长出来（连笔 / 线框 / 珠链共用一条遮罩），笔尖就是线的尽头
+    if (skelNode) {
+      const dur = skelDur * k;
+      const p = Math.min(1, Math.max(0, time / dur));
+      skelNode.setAttribute('stroke-dashoffset', String(round((ribbon ? ribbon.len : wireSpec ? wireSpec.len : beadSpec.len) * (1 - ease(p)))));
+      if (time < dur) {
+        const total = ribbon ? ribbon.len : wireSpec ? wireSpec.len : beadSpec.len;
+        const pt = skelNode.getPointAtLength(total * ease(p));
         pen.setAttribute('opacity', '1');
         pen.setAttribute('transform', `translate(${round(pt.x)} ${round(pt.y)})`);
       }
@@ -1244,7 +1358,7 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
       underNode.setAttribute('stroke-dashoffset', String(round(underLen * (1 - ease(p)))));
     }
 
-    if (!ribbon && activePoint && time < writeEnd) {
+    if (!skelNode && activePoint && time < writeEnd) {
       pen.setAttribute('opacity', '1');
       pen.setAttribute('transform', `translate(${round(activePoint[0])} ${round(activePoint[1])})`);
     } else {
@@ -1290,7 +1404,7 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
     layout,
     text,
     bold,
-    strokeCount: ribbon ? 1 : strokes.length,
+    strokeCount: skeleton ? 1 : strokes.length,
     state,
     seal: sealSpec,
     // 给 Canvas 渲染器（视频导出）用的同一份几何
@@ -1298,8 +1412,15 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
       box, preset, layout, bold, duration, writeEnd, baseline: BASELINE,
       strokes, runs: latinRuns, seal: sealSpec, hollow, trail, mirror,
       mirrorAxis: contentBottom, sealAt, penScale,
+      form,
       ribbon: ribbon
         ? { d: ribbon.d, fillD: ribbon.fillD, len: ribbon.len, dur: ribbon.dur * k, width: ribbon.width }
+        : null,
+      wire: wireSpec
+        ? { d: wireSpec.d, len: wireSpec.len, dur: wireSpec.dur * k, width: wireSpec.width, wall: wireSpec.wall }
+        : null,
+      bead: beadSpec
+        ? { d: beadSpec.d, len: beadSpec.len, dur: beadSpec.dur * k, radius: beadSpec.radius, gap: beadSpec.gap }
         : null,
       swash: swashNode ? { d: swashNode.getAttribute('d'), len: swashLen, dur: 0.56, width: 30 } : null,
       underline: underNode
@@ -1339,6 +1460,55 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
  * 把一整串笔骨点揉成一条连续的线。
  * 先按弧长重采样（去掉密到发抖的小点），再用 Catmull-Rom 转成三次贝塞尔。
  */
+/**
+ * 把逐笔的笔骨接成一串。
+ * 笔与笔之间不直勾勾连过去，而是提笔带一小段弧——连笔才有「牵丝」的意思。
+ */
+// 笔骨是从笔画里量出来的中轴，本身有点毛；骨架要顺，先过几遍滑动平均
+function smoothSkeleton(pts, passes) {
+  let cur = pts;
+  for (let q = 0; q < (passes || 2); q += 1) {
+    const nx = cur.map((p) => p.slice());
+    for (let i = 1; i < cur.length - 1; i += 1) {
+      nx[i][0] = cur[i - 1][0] * 0.25 + cur[i][0] * 0.5 + cur[i + 1][0] * 0.25;
+      nx[i][1] = cur[i - 1][1] * 0.25 + cur[i][1] * 0.5 + cur[i + 1][1] * 0.25;
+    }
+    cur = nx;
+  }
+  return cur;
+}
+
+function joinSkeleton(strokes) {
+  const out = [];
+  strokes.forEach((pts, i) => {
+    if (!pts || !pts.length) return;
+    if (i > 0 && out.length) {
+      const a = out[out.length - 1];
+      const b = pts[0];
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (d > 1.5) {
+        const bend = Math.min(30, d * 0.18) * (i % 2 ? 1 : -1);
+        const nx = -(b[1] - a[1]) / d;
+        const ny = (b[0] - a[0]) / d;
+        const cx = (a[0] + b[0]) / 2 + nx * bend;
+        const cy = (a[1] + b[1]) / 2 + ny * bend;
+        const steps = Math.max(2, Math.min(5, Math.round(d / 90)));
+        for (let k = 1; k <= steps; k += 1) {
+          const t = k / (steps + 1);
+          const mt = 1 - t;
+          out.push([
+            mt * mt * a[0] + 2 * mt * t * cx + t * t * b[0],
+            mt * mt * a[1] + 2 * mt * t * cy + t * t * b[1],
+            0.22,
+          ]);
+        }
+      }
+    }
+    for (const pt of pts) out.push([pt[0], pt[1], 1]);
+  });
+  return out;
+}
+
 function ribbonSamples(pts, step = 34) {
   const clean = [];
   for (const p of pts) {
@@ -1367,8 +1537,10 @@ function ribbonSamples(pts, step = 34) {
     for (let i = 1; i < sp.length; i += 1) {
       const a = sp[i - 1];
       const b = sp[i];
-      out.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25]);
-      out.push([a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
+      const ha = a[2] == null ? 1 : a[2];
+      const hb = b[2] == null ? 1 : b[2];
+      out.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25, ha * 0.75 + hb * 0.25]);
+      out.push([a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75, ha * 0.25 + hb * 0.75]);
     }
     out.push(sp[sp.length - 1]);
     sp = out;
@@ -1391,7 +1563,9 @@ function ribbonOutline(sp, wMax) {
     const l = Math.hypot(tx, ty) || 1;
     tx /= l; ty /= l;
     const u = i / (n - 1);
-    const w = wMax * (0.34 + 0.66 * Math.pow(Math.sin(Math.PI * u), 0.42)) * (0.88 + 0.12 * Math.sin(u * 21.7));
+    const hair = p[2] == null ? 1 : p[2];
+    const w = wMax * (0.34 + 0.66 * Math.pow(Math.sin(Math.PI * u), 0.42))
+      * (0.26 + 0.74 * hair) * (0.88 + 0.12 * Math.sin(u * 21.7));
     left.push([p[0] - ty * w, p[1] + tx * w]);
     right.push([p[0] + ty * w, p[1] - tx * w]);
   }

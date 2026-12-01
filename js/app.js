@@ -1,4 +1,4 @@
-import { PRESET_GROUPS, PRESET_MAP, PRESETS, LAYOUTS, LAYOUT_MAP, SWATCH_PATH } from './presets.js';
+import { PRESET_GROUPS, PRESET_MAP, PRESETS, LAYOUTS, LAYOUT_MAP, FORMS, FORM_MAP, SWATCH_PATH } from './presets.js';
 import { buildScene, Player } from './engine.js';
 import { ParticleField } from './particles.js';
 import { loadChars } from './hanzi.js';
@@ -15,6 +15,7 @@ const state = {
   text: DEFAULT_TEXT,
   presetId: 'ink',
   layout: 'flow',
+  form: 'pen',
   speed: 1,
   weight: 9,
   seal: true,
@@ -34,9 +35,13 @@ function readHash() {
     if (params.get('t')) state.text = params.get('t').slice(0, MAX_LEN);
     const sid = params.get('s');
     if (sid && PRESET_MAP[sid]) state.presetId = sid;
-    else if (sid && LAYOUT_MAP[sid]) state.layout = sid;   // v1.3 的旧链接
+    else if (sid === 'cursive') state.form = 'link';        // v1.3 的「一笔」旧链接
+    else if (sid && LAYOUT_MAP[sid]) state.layout = sid;
     const lay = params.get('lay');
-    if (lay && LAYOUT_MAP[lay]) state.layout = lay;
+    if (lay === 'cursive') state.form = 'link';             // v1.4–v1.7 的「一笔」也是连笔
+    else if (lay && LAYOUT_MAP[lay]) state.layout = lay;
+    const f = params.get('f');
+    if (f && FORM_MAP[f]) state.form = f;
     if (params.get('v')) state.speed = clamp(parseFloat(params.get('v')) || 1, 0.5, 2.2);
     if (params.get('w')) state.weight = clamp(parseInt(params.get('w'), 10) || 9, 0, 26);
     if (params.get('st') === '0') state.seal = false;
@@ -54,6 +59,7 @@ function writeHash() {
   if (!state.seal) params.set('st', '0');
   if (state.ornament) params.set('or', state.ornament);
   if (state.layout !== 'flow') params.set('lay', state.layout);
+  if (state.form !== 'pen') params.set('f', state.form);
   history.replaceState(null, '', '#' + params.toString());
 }
 
@@ -281,9 +287,12 @@ function syncPaper(preset) {
     paper.style.background = '';
   }
   const lay = LAYOUT_MAP[state.layout];
-  $('#paperTag').textContent = state.layout === 'flow'
-    ? `${preset.name} · ${preset.tag}`
-    : `${preset.name} · ${lay.name} · ${lay.tag}`;
+  const form = FORM_MAP[state.form];
+  const bits = [preset.name];
+  if (state.form !== 'pen' && form) bits.push(form.name);
+  if (state.layout !== 'flow' && lay) bits.push(lay.name);
+  bits.push(state.form !== 'pen' && form ? form.tag : preset.tag);
+  $('#paperTag').textContent = bits.join(' · ');
 }
 
 /* ---------------- 粒子层（星尘 / 泼墨） ---------------- */
@@ -403,7 +412,7 @@ async function build({ autoplay = true } = {}) {
   try {
     next = buildScene({
       text, preset, weight: state.weight, speed: state.speed, charMap,
-      seal: state.seal, ornament: state.ornament, layout: state.layout,
+      seal: state.seal, ornament: state.ornament, layout: state.layout, form: state.form,
     });
   } catch (err) {
     console.error(err);
@@ -545,6 +554,23 @@ ornBtns.forEach((b) => {
   });
 });
 
+/* ---------------- 字形（换的是字怎么长出来） ---------------- */
+
+const formBtns = Array.from(document.querySelectorAll('#formBtn .chip'));
+function syncFormBtn() {
+  formBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.form === state.form)));
+}
+formBtns.forEach((b) => {
+  b.addEventListener('click', () => {
+    if (state.form === b.dataset.form) return;
+    state.form = b.dataset.form;
+    syncFormBtn();
+    syncPaper(PRESET_MAP[state.presetId]);
+    writeHash();
+    build();
+  });
+});
+
 /* ---------------- 排版（叠在任意写法上） ---------------- */
 
 const layBtns = Array.from(document.querySelectorAll('#layBtn .chip'));
@@ -556,6 +582,7 @@ layBtns.forEach((b) => {
     if (state.layout === b.dataset.lay) return;
     state.layout = b.dataset.lay;
     syncLayBtn();
+    syncPaper(PRESET_MAP[state.presetId]);
     writeHash();
     build();
   });
@@ -733,6 +760,7 @@ async function main() {
   $('#weightOut').textContent = weightLabel(state.weight);
   syncSealBtn();
   syncOrnBtn();
+  syncFormBtn();
   syncLayBtn();
 
   showVersion();
@@ -751,7 +779,7 @@ async function main() {
 
   // 手动改地址栏里的参数（分享链接）时同步重建
   window.addEventListener('hashchange', () => {
-    const sig = () => `${state.text}|${state.presetId}|${state.layout}|${state.speed}|${state.weight}|${state.seal}|${state.ornament}`;
+    const sig = () => `${state.text}|${state.presetId}|${state.layout}|${state.form}|${state.speed}|${state.weight}|${state.seal}|${state.ornament}`;
     const before = sig();
     readHash();
     const after = sig();
@@ -764,6 +792,7 @@ async function main() {
     $('#weightOut').textContent = weightLabel(state.weight);
     syncSealBtn();
     syncOrnBtn();
+    syncFormBtn();
     syncLayBtn();
     renderPresets();
     syncPaper(PRESET_MAP[state.presetId] || PRESETS[0]);

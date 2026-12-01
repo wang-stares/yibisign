@@ -20,13 +20,17 @@
   - `render.js` → Canvas，负责视频导出（快，且可精确控制帧）。
 - 改书写效果时两套都要同步，否则「看到的」和「导出的」会不一致。
 - 粒子（星尘 / 泼墨）只有一份物理：`particles.js` 的 `ParticleField`，`app.js` 画成 SVG `<circle>`、`render.js` 画到 Canvas，不要各写一套。
-- 一种写法 = 一组效果字段（`mode / bevel / specular / dry / trail / particles / splash / mirror / frame / sketch / comic / registers / extrude / glitch / fill / sticker / tilt / ornamentSet`），在 `presets.js` 里声明；engine 与 render 都按字段决定怎么画，**不按 id 写分支**。要加新写法，先想清楚它能不能拆成这些字段的组合。
+- 一种写法 = 一组效果字段（`mode / bevel / specular / dry / trail / particles / splash / mirror / frame / sketch / comic / registers / extrude / glitch / fill / sticker / tilt / band / confetti / gradient / ornamentSet`），在 `presets.js` 里声明；engine 与 render 都按字段决定怎么画，**不按 id 写分支**。要加新写法，先想清楚它能不能拆成这些字段的组合。
   - `fill: {type:'dots'|'hatch', size, r, gap, width, angle}` —— 把墨色从渐变换成图案，SVG 走 `pattern`，Canvas 走 `makeFillPaint()`（4 倍分辨率 + `setTransform` 补偿），两边疏密必须一致。
   - `sticker: 1` —— 同一批笔画再画一层白色加粗描边垫在下面，再整体投影。
   - `tilt: -2.6` —— 整幅绕画布中心旋转的度数，`box` 要预留 `tiltPad`，否则四角会被切。
   - `ornamentSet: 'heart'|'star'|'smile'` —— 装饰方案名，数据在 `js/ornaments.js`，写法只声明用哪一套。
-- **排版是独立于写法的一层**（`presets.js` 的 `LAYOUTS`：`flow / cursive / swash / vertical`），由 `buildScene({ layout })` 收进来，**不要**再把它做成预设卡片：
-  - `cursive` —— 一笔：整幅不建逐笔遮罩，所有笔骨接成一条丝带（`ribbonSamples` 重采样 + `splinePath` 平滑 + `ribbonOutline` 按行进给宽度），再用一条 `mask` 按长度显露；末尾加一条收笔横线。丝带用写法的 `inkPaint`，并 push 进 `layerShapes`，贴纸刀模 / 长影 / 套色才带得上它。
+- **字形与排版是两条独立于写法的轴**（`presets.js` 的 `FORMS`：`pen / link / wire / bead`；`LAYOUTS`：`flow / swash / vertical`），分别由 `buildScene({ form, layout })` 收进来，**不要**把它们做成预设卡片。
+  - 字形换的是「字怎么长出来」，三种非原笔形态共用同一批笔骨：`skeletonStrokes` 收集每一笔 median，`joinSkeleton()` 接成一串（笔间插一段二次贝塞尔弧当牵丝，牵丝点第 3 位 `hair=0.22`），`smoothSkeleton()` 再过几遍滑动平均。`ribbonSamples` / `ribbonOutline` 必须保留并插值这个 `hair`，否则牵丝会跟笔画一样粗。
+  - `link` —— 连笔：`ribbonOutline` 生成带宽度的丝带，`#ribbon-mask` 虚线遮罩按长度显露，末尾加一条收笔横；丝带用写法的 `inkPaint` 并 push 进 `layerShapes`，贴纸刀模 / 长影 / 套色才带得上它。
+  - `wire` —— 线框：同一根粗线先糊实心，再用 `#wire-hole` 遮罩挖掉内腔（**不要**用「外描墨 + 内描纸色」，自交处管壁会被挖断），外层再套 `#wire-mask` 做进度；双钩叠线框时管壁按 `hollow` 收细。
+  - `bead` —— 珠链：`stroke-dasharray="0 gap"` 的圆头虚线当珠子，`#bead-mask` 做进度；`strokeCount` 三种骨架形态都按 1 笔算。
+  - `render.js` 的 `wireItem / beadItem` 与 SVG 同源：线框走离屏 `destination-out` 挖空 + `destination-in` 进度，珠链走 `source-in` 换色 + 圆头虚线。
   - `swash` —— 长横：先画一道贯通全幅的长弧（挂在墨层之前、位于字下面），`swashLead` 把这 0.56 秒加到所有笔画的起点上。
   - `vertical` —— 竖幅：版心改纵列，字按 `item.w * 1.04` 依次下移，`totalW` 收成一个字宽；全为汉字时才竖排，含西文自动回到横排；`app.js` 按 `box` 的长宽比把纸面切成竖的（`--ratio`）。
 - 需要「整层墨再画一遍」的效果（长影 `extrude`、套色 `registers`、故障 `glitch`）走同一条路：`engine.js` 里 `layerShapes` 收集笔画几何，`makeLayer()` 复制一份挂不同滤镜，副本与主笔**共用同一批 mask**，所以写到哪副本跟到哪；`render.js` 里则是先全画进 `ink` 离屏，再 `blitTint()` 染色偏移。不要在滤镜里重复算遮罩。
@@ -34,9 +38,9 @@
 - 笔画数据在运行时按需拉取，仓库内不落地字形文件。
 - 装饰（爱心 / 星星 / 笑脸）是一套独立的路径数据（`js/ornaments.js` 的 `ORNAMENT_PARTS` / `ORNAMENT_SETS`），SVG 与 Canvas 共用同一份 `d`。摆放靠锚点（`top-center / top-left / top-right / over-end / seal-top / right / left / bottom-center`）在 `placeOrnament()` 里算，**画布边界必须把装饰的实际外沿（含 `float` 浮动幅度）算进去**，否则导出会被切边；每帧只改 `opacity` 与 `transform`，不要重建节点。
 - 预设面板按 `PRESET_GROUPS` 分组渲染，现在 8 组（「趣 · 玩」6 种，其余每组 3 种；3 列网格，分组里的数量要保持 3 的倍数，否则那一行会缺角）；卡片小样由 `app.js` 的 `swatchVariant()` 决定，新增写法要补一种小样，否则网格里看不出差别。
-- 构图类写法（一笔 / 长横 / 竖幅）动的是**版式**，不是滤镜：改它们要同时看 `engine.js` 的排版段、`render.js` 的 `swashItem / ribbonItem / underItem` 与 `app.js` 的 `syncPaper()`，三边不同步就会出现「屏幕上有、视频里空」或「纸面被撑变形」。
+- 构图类开关（长横 / 竖幅）动的是**版式**，字形（连笔 / 线框 / 珠链）动的是**笔骨怎么变成墨**，都不是滤镜：改它们要同时看 `engine.js` 的骨架段与排版段、`render.js` 的 `ribbonItem / wireItem / beadItem / swashItem / underItem` 与 `app.js` 的 `syncPaper()`，三边不同步就会出现「屏幕上有、视频里空」或「纸面被撑变形」。
 - 导出入口在纸下的 `.stage-actions`（不在右栏）：`#pngBtn / #svgBtn / #videoBtn / #copyBtn / #linkBtn`，`withBusy()` 统一禁用这一组；复制图片走 `renderCanvas({background:false})` 取透明底，别再存一份导出逻辑。
 - 页面是「工作台」版式：`.masthead`（一行报头）→ `.studio`（左 `.stage-col` / 右 `.panel`）。桌面端 `.stage-col` 用 `position: sticky` 钉在视口里、高度 `calc(100dvh - var(--bar-h) - var(--mast-h))`，分栏细线由 `.studio::after` 画（**不要**给 `.stage-col` 加 `border-right`，它跟着纸面滚，滚到底会断）；`.stage-piece` 必须同时包住 `.paper` 与 `.stage-caption`，展签才能撑满纸宽；`--mast-h` 与报头实际高度要一致，否则首屏纸面会偏。
 - 窄屏（`max-width: 1020px`）面板是 Tab 制：三个 `.block[data-block]` 对应 `.panel[data-tab]` 的三个值（`presets / knobs / export`），第 01 段（写下文字）不在 Tab 里、常显；加栏位要同时改 `index.html` 的 `#tabs`、`data-block` 与 CSS 里的三组显隐规则。手机（`max-width: 720px`）画案 `position: sticky`，Tab 条的吸附位置是 `calc(var(--bar-h) + var(--stage-h))`，`--stage-h` 由 `initStageVar()` 用 `ResizeObserver` 写进 `:root`——改画案高度（纸面比例、展签行数）不用动 JS，但别把展签移到画案外。
 - 新增写法的时长可能改变场景总长：签格画完才盖印，`frameStart` 之后的时间要算进 `duration`，`writeEnd` 只表示「字写完」。
-- 分享链接的 hash 参数是契约（`t` 文字、`s` 预设 id、`v` 笔速、`w` 笔锋、`st` 落款开关、`or` 装饰），改参数名属于破坏性变更；删预设 id 要保留回落。
+- 分享链接的 hash 参数是契约（`t` 文字、`s` 预设 id、`lay` 排版、`f` 字形、`v` 笔速、`w` 笔锋、`st` 落款开关、`or` 装饰），改参数名属于破坏性变更；删预设 id 要保留回落。

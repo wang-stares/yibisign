@@ -457,12 +457,24 @@ export const PRESETS = [
 /** 排版：叠在任意写法之上的一层「怎么摆」，不是第 25/26/27 种写法 */
 export const LAYOUTS = [
   { id: 'flow', name: '横排', tag: '横写 · 居中', note: '默认，字从左往右写' },
-  { id: 'cursive', name: '一笔', tag: '单线 · 连写', note: '整幅只落一条线，末尾压一道收笔横' },
   { id: 'swash', name: '长横', tag: '一笔 · 贯顶', note: '先起手一道长弧，字写在线下' },
   { id: 'vertical', name: '竖幅', tag: '竖排 · 落款', note: '竖排成条幅，纸也跟着立起来' },
 ];
 
+/**
+ * 字形：换的不是皮，是「字怎么长出来的」。
+ * 原笔照字形轮廓一笔一笔填；其余三种都只取笔骨（median），
+ * 再决定这条骨架怎么变成字：连成一条、做成双线管、串成珠子。
+ */
+export const FORMS = [
+  { id: 'pen', name: '原笔', tag: '字形 · 笔顺', note: '按真实笔顺写字的轮廓' },
+  { id: 'link', name: '连笔', tag: '牵丝 · 提按', note: '笔画之间带牵丝，一路连到底，末尾压一道收笔横' },
+  { id: 'wire', name: '线框', tag: '双线 · 管字', note: '沿笔骨走一圈管，外壁是墨、内里掏空' },
+  { id: 'bead', name: '珠链', tag: '串珠 · 渐次', note: '笔骨串成一挂珠子，随书写一颗颗亮起来' },
+];
+
 export const LAYOUT_MAP = Object.fromEntries(LAYOUTS.map((l) => [l.id, l]));
+export const FORM_MAP = Object.fromEntries(FORMS.map((f) => [f.id, f]));
 
 export const PRESET_MAP = Object.fromEntries(PRESETS.map((p) => [p.id, p]));
 

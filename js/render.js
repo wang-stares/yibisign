@@ -189,6 +189,8 @@ export function createRenderer(model) {
   const ribbonItem = model.ribbon
     ? { ...model.ribbon, line: new Path2D(model.ribbon.d), fill: new Path2D(model.ribbon.fillD) }
     : null;
+  const wireItem = model.wire ? { ...model.wire, path: new Path2D(model.wire.d) } : null;
+  const beadItem = model.bead ? { ...model.bead, path: new Path2D(model.bead.d) } : null;
   const underItem = model.underline ? { ...model.underline, path: new Path2D(model.underline.d) } : null;
   const burstPaths = model.burst ? model.burst.rays.map((d) => new Path2D(d)) : null;
   // 趣味：荧光笔的底条、礼花的纸片，几何同样取自 engine
@@ -468,6 +470,59 @@ export function createRenderer(model) {
           octx.fillStyle = paint;
           octx.fill(ribbonItem.fill);
         }
+        octx.globalCompositeOperation = 'source-over';
+        blit(dst);
+      }
+    }
+
+    // —— 线框：一根管，先糊实心再把内腔挖掉，交叉处管壁才连得上 ——
+    if (wireItem) {
+      const p = progress(time, 0, wireItem.dur);
+      if (p > 0) {
+        octx.setTransform(1, 0, 0, 1, 0, 0);
+        octx.clearRect(0, 0, W, H);
+        apply(octx);
+        octx.lineCap = 'round';
+        octx.lineJoin = 'round';
+        octx.strokeStyle = paint;
+        octx.lineWidth = wireItem.width;
+        octx.stroke(wireItem.path);
+        octx.globalCompositeOperation = 'destination-out';
+        octx.lineWidth = Math.max(1, wireItem.width - wireItem.wall * 2);
+        octx.stroke(wireItem.path);
+        octx.globalCompositeOperation = 'destination-in';
+        octx.strokeStyle = '#fff';
+        octx.lineWidth = wireItem.width * 2;
+        octx.setLineDash([wireItem.len, wireItem.len]);
+        octx.lineDashOffset = wireItem.len * (1 - ease(p));
+        octx.stroke(wireItem.path);
+        octx.setLineDash([]);
+        octx.globalCompositeOperation = 'source-over';
+        blit(dst);
+      }
+    }
+
+    // —— 珠链：笔骨上串一串圆珠 ——
+    if (beadItem) {
+      const p = progress(time, 0, beadItem.dur);
+      if (p > 0) {
+        octx.setTransform(1, 0, 0, 1, 0, 0);
+        octx.clearRect(0, 0, W, H);
+        apply(octx);
+        octx.strokeStyle = '#fff';
+        octx.lineWidth = beadItem.radius * 2.6;
+        octx.lineCap = 'round';
+        octx.lineJoin = 'round';
+        octx.setLineDash([beadItem.len, beadItem.len]);
+        octx.lineDashOffset = beadItem.len * (1 - ease(p));
+        octx.stroke(beadItem.path);
+        octx.setLineDash([]);
+        octx.globalCompositeOperation = 'source-in';
+        octx.strokeStyle = paint;
+        octx.lineWidth = beadItem.radius * 2;
+        octx.setLineDash([0, beadItem.gap]);
+        octx.stroke(beadItem.path);
+        octx.setLineDash([]);
         octx.globalCompositeOperation = 'source-over';
         blit(dst);
       }
