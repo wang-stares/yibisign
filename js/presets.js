@@ -472,6 +472,9 @@ export const FORMS = [
   { id: 'wire', name: '线框', tag: '双线 · 管字', note: '沿笔骨走一圈管，外壁是墨、内里掏空' },
   { id: 'bead', name: '珠链', tag: '串珠 · 渐次', note: '笔骨串成一挂珠子，随书写一颗颗亮起来' },
   { id: 'art', name: '艺术签', tag: '起笔 · 收锋', note: '起笔绕一个回环落第一笔，字有大有小，末笔甩出长尾' },
+  { id: 'under', name: '回锋', tag: '底划 · 回勾', note: '收笔一路沉到字下，向左压一道底划，末端回勾收住' },
+  { id: 'ring', name: '环抱', tag: '绕字 · 环收', note: '收笔从右下绕出去，贴着字走一整圈，把名字环在里头' },
+  { id: 'slant', name: '斜飞', tag: '上挑 · 压字', note: '整幅向左上斜挑、字往里压拢，末笔一挑而上' },
 ];
 
 export const LAYOUT_MAP = Object.fromEntries(LAYOUTS.map((l) => [l.id, l]));

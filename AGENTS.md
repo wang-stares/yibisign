@@ -25,11 +25,12 @@
   - `sticker: 1` —— 同一批笔画再画一层白色加粗描边垫在下面，再整体投影。
   - `tilt: -2.6` —— 整幅绕画布中心旋转的度数，`box` 要预留 `tiltPad`，否则四角会被切。
   - `ornamentSet: 'heart'|'star'|'smile'` —— 装饰方案名，数据在 `js/ornaments.js`，写法只声明用哪一套。
-- **字形与排版是两条独立于写法的轴**（`presets.js` 的 `FORMS`：`pen / link / wire / bead / art`；`LAYOUTS`：`flow / swash / vertical`），分别由 `buildScene({ form, layout })` 收进来，**不要**把它们做成预设卡片。
+- **字形与排版是两条独立于写法的轴**（`presets.js` 的 `FORMS`：`pen / link / wire / bead / art / under / ring / slant`；`LAYOUTS`：`flow / swash / vertical`），分别由 `buildScene({ form, layout })` 收进来，**不要**把它们做成预设卡片。
   - 字形换的是「字怎么长出来」，三种非原笔形态共用同一批笔骨：`skeletonStrokes` 收集每一笔 median，`joinSkeleton()` 接成一串（笔间插一段二次贝塞尔弧当牵丝，牵丝点第 3 位 `hair=0.22`），`smoothSkeleton()` 再过几遍滑动平均。`ribbonSamples` / `ribbonOutline` 必须保留并插值这个 `hair`，否则牵丝会跟笔画一样粗。
   - `link` —— 连笔：`ribbonOutline` 生成带宽度的丝带，`#ribbon-mask` 虚线遮罩按长度显露，末尾加一条收笔横；丝带用写法的 `inkPaint` 并 push 进 `layerShapes`，贴纸刀模 / 长影 / 套色才带得上它。
   - `wire` —— 线框：同一根粗线先糊实心，再用 `#wire-hole` 遮罩挖掉内腔（**不要**用「外描墨 + 内描纸色」，自交处管壁会被挖断），外层再套 `#wire-mask` 做进度；双钩叠线框时管壁按 `hollow` 收细。
   - `bead` —— 珠链：`stroke-dasharray="0 gap"` 的圆头虚线当珠子，`#bead-mask` 做进度；`strokeCount` 骨架形态都按 1 笔算。
+  - `art / under / ring / slant` —— 四种艺术签收法，共用一套骨架（`ART_TUNE` 定字号节奏，`artFlourish` 按 `artKind` 分叉起笔与收笔，`artTransform` 做整体压拢/斜挑）。
   - `art` —— 艺术签：在 `link` 那条丝带的基础上多两步——收集笔骨时按字做大小与重心错落（`hanziItems` 里第几个决定缩放），成形后用 `artFlourish()` 在两端补「起笔回环」与「收锋长尾」（`crSamples()` 是 Catmull-Rom 取点）。两端伸到字外，`box` 在 `art` 时会额外让出 `bx0 -430 / by1 +330 / bx1 +760`，删了就会被切边；朱印在 `art` 时改挂框内右下沿。
   - `render.js` 的 `wireItem / beadItem` 与 SVG 同源：线框走离屏 `destination-out` 挖空 + `destination-in` 进度，珠链走 `source-in` 换色 + 圆头虚线。
   - `swash` —— 长横：先画一道贯通全幅的长弧（挂在墨层之前、位于字下面），`swashLead` 把这 0.56 秒加到所有笔画的起点上。

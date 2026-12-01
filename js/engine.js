@@ -206,7 +206,16 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
   const link = form === 'link';
   const wire = form === 'wire';
   const bead = form === 'bead';
-  const art = form === 'art';
+  const art = form === 'art' || form === 'under' || form === 'ring' || form === 'slant';
+  const artKind = art ? form : null;
+  // 每种艺术签的字号节奏：首字多大、往后收到多少、重心错开多少
+  const ART_TUNE = {
+    art: { big: 1.15, last: 0.95, dy: 18, squeeze: 1, stretch: 1, rot: 0 },
+    under: { big: 1.12, last: 1.0, dy: 12, squeeze: 1, stretch: 1, rot: 0 },
+    ring: { big: 1.08, last: 1.0, dy: 13, squeeze: 1, stretch: 1, rot: 0 },
+    slant: { big: 1.42, last: 0.84, dy: 10, squeeze: 0.9, stretch: 1.1, rot: -12 },
+  };
+  const artTune = art ? ART_TUNE[artKind] : null;
   const skeleton = link || wire || bead || art;
   // 排版：横排 / 长横 / 竖幅
   const swash = layout === 'swash';
@@ -291,6 +300,24 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
     by1 += 330;
     bx1 += 760;
   }
+  if (artKind === 'ring') {
+    // 环抱要绕到名字外面一整圈，四边都得让出位置
+    bx0 -= 300;
+    bx1 += 330;
+    by0 -= 420;
+    by1 += 300;
+  }
+  if (artKind === 'slant') {
+    bx0 -= 200;
+    bx1 += 320;
+    by0 -= 220;
+    by1 += 120;
+  }
+  if (artKind === 'under') {
+    bx0 -= 300;
+    bx1 += 200;
+    by1 += 360;
+  }
   for (const o of ornaments) {
     // 装饰还会上下浮，边界要把浮动的幅度也算进去，否则导出会被切
     const h = o.size * (0.54 + (o.float || 0));
@@ -305,6 +332,21 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
     const padS = 96;
     sealSpec.cx = bx1 - padS - sealSpec.size / 2;
     sealSpec.cy = by1 - padS - sealSpec.size / 2;
+    if (artKind === 'under') {
+      // 底划压在下沿，印还在名字右侧、与字底齐平
+      sealSpec.cx = totalW + (verticalMode ? 74 : 46) + sealSpec.size / 2;
+      sealSpec.cy = contentBottom - sealSpec.size / 2 - 6;
+    }
+    if (artKind === 'ring') {
+      // 环抱的圈把字包住了，印落在圈内的右下
+      const rx0 = totalW / 2 + 250 * Math.min(1.12, Math.max(0.6, totalW / 3150));
+      const ry0 = (contentBottom - top) / 2 + 215 * Math.min(1.12, Math.max(0.6, totalW / 3150));
+      if (!verticalMode) {
+        // 印落在圈外右侧，像签完在旁边盖的一方
+        sealSpec.cx = totalW / 2 + rx0 + 96;
+        sealSpec.cy = (top + contentBottom) / 2 + ry0 * 0.36;
+      }
+    }
   }
 
   // —— 3.5 装饰几何：签格 / 结构 / 集中线（屏幕与导出共用同一份路径） ——
@@ -434,9 +476,11 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
             const hi = hanziItems.indexOf(item);
             const n = hanziItems.length;
             // 一路收下去，再隔字错一点重心：不是等大排一排
-            const scale = n <= 1 ? 1.1
-              : 1.15 - 0.2 * (hi / (n - 1)) + (hi % 2 ? -0.03 : 0.03);
-            const dy = n <= 1 ? 0 : (hi === 0 ? -6 : (hi % 2 ? 20 : -18));
+            const big = artTune.big;
+            const end = artTune.last;
+            const scale = n <= 1 ? 1.08
+              : big + (end - big) * (hi / (n - 1)) + (hi % 2 ? -0.03 : 0.03);
+            const dy = n <= 1 ? 0 : (hi === 0 ? -6 : (hi % 2 ? artTune.dy : -artTune.dy * 0.9));
             const cy = baseY - EM * 0.45;
             const cx = item.x + item.w / 2;
             // 竖幅时重心高低换成左右错位，竖列才不会歪
@@ -673,7 +717,11 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
     }
   }
 
-  // 艺术签的起笔与收锋：左边绕一个回环落进第一笔，末尾甩一条长尾再勾回来
+  // 艺术签的起笔与收锋。四种收法共用一套骨架：
+  //   art   回环起笔、长尾收锋
+  //   under 收笔沉到字下，向左压一道底划
+  //   ring  收笔绕到字外，一整圈把名字环住
+  //   slant 整幅斜挑，收笔一挑而上
   function artFlourish(sp) {
     if (sp.length < 2) return sp;
     const p0 = sp[0];
@@ -682,31 +730,38 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
     while (cut > 4 && sp[cut][0] - sp[cut - 1][0] < 2) cut -= 1;
     sp = sp.slice(0, cut + 1);
     const last = sp[cut];
-    // 名字越短，回环与长尾按比例收一点，免得短名字被花尾压住
+    // 名字越短，花尾按比例收一点，免得短名字被压住
     const k = Math.min(1.12, Math.max(0.6, totalW / 3150));
-    // 起笔是绕出去的一个回环，一圈半收进来，落成第一笔
-    const loopC = [p0[0] - 118 * k, p0[1] - 46 * k];
-    const R = 136 * k;
-    const a0 = Math.PI * 0.78;
-    const turns = 1.34;
-    const N = 30;
-    const tilt = -0.22;
+    const kind = artKind;
+
+    // —— 起笔 ——
+    // 斜飞不要圆回环；回锋的圈收得最小
     const entry = [];
-    // 单字不绕回环，只留长尾——一个字绕一圈会读成字母
-    const withLoop = hanziItems.length > 1;
-    for (let i = 0; withLoop && i <= N; i += 1) {
-      const t = i / N;
-      const a = a0 - turns * Math.PI * 2 * t;
-      const rr = 1 - 0.6 * t;
-      const ex = Math.cos(a) * R * 1.16 * rr;
-      const ey = Math.sin(a) * R * 0.86 * rr;
-      entry.push([
-        loopC[0] + ex * Math.cos(tilt) - ey * Math.sin(tilt),
-        loopC[1] + ex * Math.sin(tilt) + ey * Math.cos(tilt),
-        0.8,
-      ]);
+    const withLoop = hanziItems.length > 1 && kind !== 'slant';
+    if (withLoop) {
+      const loopScale = kind === 'under' ? 0.8 : (kind === 'ring' ? 0.9 : 1);
+      const loopC = [p0[0] - 118 * k * loopScale, p0[1] - 46 * k * loopScale];
+      const R = 136 * k * loopScale;
+      const a0 = Math.PI * 0.78;
+      const turns = kind === 'under' ? 1.5 : 1.34;
+      const N = 30;
+      const tl = -0.22;
+      for (let i = 0; i <= N; i += 1) {
+        const t = i / N;
+        const a = a0 - turns * Math.PI * 2 * t;
+        const rr = 1 - 0.6 * t;
+        const ex = Math.cos(a) * R * 1.16 * rr;
+        const ey = Math.sin(a) * R * 0.86 * rr;
+        entry.push([
+          loopC[0] + ex * Math.cos(tl) - ey * Math.sin(tl),
+          loopC[1] + ex * Math.sin(tl) + ey * Math.cos(tl),
+          0.8,
+        ]);
+      }
     }
     entry.push([p0[0] - 40 * k, p0[1] + 26 * k, 0.86], [p0[0], p0[1], 1]);
+
+    // —— 收笔 ——
     // 顺着最后一笔的出笔方向起尾，直接拐会打结
     const bp = sp[Math.max(0, sp.length - 8)];
     let dx = last[0] - bp[0];
@@ -715,20 +770,109 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
     dx /= dl; dy /= dl;
     // 收笔若往回勾，尾巴还是朝右走，不然会绕成一个圈
     if (dx < 0.25) { dx = 1; dy = Math.max(-0.35, Math.min(0.6, dy)); }
-    const tail = crSamples([
-      last,
-      [last[0] + dx * 150 * k, last[1] + dy * 150 * k],
-      [last[0] + 380 * k, last[1] + 176 * k],
-      [last[0] + 620 * k, last[1] + 88 * k],
-      [last[0] + 660 * k, last[1] - 84 * k],
-    ], 10);
-    // 长尾越到末端越细，收在一点上
-    const M = tail.length;
-    tail.forEach((q, i) => {
-      const k = i / Math.max(1, M - 1);
-      q[2] = 1 - 0.62 * Math.pow(k, 1.6);
-    });
+
+    let tail;
+    if (kind === 'under') {
+      // 回锋：收笔一路沉到字下，向左压一道底划，末端回勾收住
+      const baseY = contentBottom + 122 * k;
+      const leftX = -190 * k;
+      const sweep = crSamples([
+        last,
+        [last[0] + 80 * k, last[1] + 170 * k],
+        [totalW * 0.62, baseY + 14 * k],
+        [totalW * 0.26, baseY + 22 * k],
+        [leftX + 150 * k, baseY + 6 * k],
+        [leftX, baseY - 66 * k],
+        [leftX + 62 * k, baseY - 158 * k],
+        [leftX + 158 * k, baseY - 116 * k],
+        [leftX + 214 * k, baseY - 168 * k],
+      ], 12);
+      tail = sweep;
+      tail.forEach((q, i) => {
+        const t = i / Math.max(1, tail.length - 1);
+        q[2] = Math.min(1, 0.96 - 0.42 * Math.pow(t, 1.3));
+      });
+    } else if (kind === 'ring') {
+      // 环抱：从右下绕出去，贴着字外走一整圈，末尾在右上收一个小勾
+      const cx = totalW / 2;
+      const cy = (top + contentBottom) / 2;
+      const rx = totalW / 2 + 250 * k;
+      const ry = (contentBottom - top) / 2 + 215 * k;
+      const a0 = Math.atan2(0.72, 0.86);
+      const eStart = [cx + Math.cos(a0) * rx, cy + Math.sin(a0) * ry];
+      const aPre = a0 - 0.26;
+      const ePre = [cx + Math.cos(aPre) * rx, cy + Math.sin(aPre) * ry];
+      // 先往字外带出去，再贴到圈上，免得横穿字身
+      const lead = crSamples([
+        last,
+        [last[0] + 150 * k, last[1] + 60 * k],
+        [ePre[0] + Math.cos(aPre + Math.PI / 2) * 40, ePre[1] + Math.sin(aPre + Math.PI / 2) * 40],
+        ePre,
+        eStart,
+      ], 9);
+      const ringPts = [];
+      const turns = 0.97;
+      const N = 96;
+      for (let i = 0; i <= N; i += 1) {
+        const t = i / N;
+        const a = a0 + turns * Math.PI * 2 * t;
+        const rr = 1 - 0.02 * t;
+        ringPts.push([cx + Math.cos(a) * rx * rr, cy + Math.sin(a) * ry * rr, 0.95]);
+      }
+      tail = [...lead, ...ringPts];
+      tail.forEach((q, i) => {
+        const t = i / Math.max(1, tail.length - 1);
+        q[2] = Math.min(q[2], 1 - 0.5 * Math.pow(t, 1.5));
+      });
+    } else if (kind === 'slant') {
+      // 斜飞：收笔一挑而上，末端挑细
+      tail = crSamples([
+        last,
+        [last[0] + dx * 140 * k, last[1] + dy * 140 * k],
+        [last[0] + 320 * k, last[1] - 150 * k],
+        [last[0] + 500 * k, last[1] - 350 * k],
+      ], 10);
+      tail.forEach((q, i) => {
+        const t = i / Math.max(1, tail.length - 1);
+        q[2] = 1 - 0.5 * Math.pow(t, 1.4);
+      });
+    } else {
+      tail = crSamples([
+        last,
+        [last[0] + dx * 150 * k, last[1] + dy * 150 * k],
+        [last[0] + 380 * k, last[1] + 176 * k],
+        [last[0] + 620 * k, last[1] + 88 * k],
+        [last[0] + 660 * k, last[1] - 84 * k],
+      ], 10);
+      // 长尾越到末端越细，收在一点上
+      const M = tail.length;
+      tail.forEach((q, i) => {
+        const kk = i / Math.max(1, M - 1);
+        q[2] = 1 - 0.62 * Math.pow(kk, 1.6);
+      });
+    }
     return [...entry, ...sp, ...tail];
+  }
+
+  // 整幅的二次变形：斜飞把字压拢、整体上挑
+  function artTransform(sp) {
+    if (!artTune) return sp;
+    const cx = totalW / 2;
+    const cy = (top + contentBottom) / 2;
+    const sq = artTune.squeeze;
+    const st = artTune.stretch;
+    const rad = (artTune.rot * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    return sp.map(([x, y, h]) => {
+      const px = (x - cx) * sq;
+      const py = (y - cy) * st;
+      return [
+        cx + px * cos - py * sin,
+        cy + px * sin + py * cos,
+        h,
+      ];
+    });
   }
 
   // —— 字形：连笔 / 线框 / 珠链 / 艺术签 ——
@@ -740,7 +884,7 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
   let skelDur = 0;
   if (skeleton && skeletonStrokes.length) {
     let sp = ribbonSamples(smoothSkeleton(joinSkeleton(skeletonStrokes, art ? 0.5 : 0.22, art), bead ? 4 : (art ? 3 : 2)));
-    if (art) sp = artFlourish(smoothHair(sp, 6));
+    if (art) sp = artTransform(artFlourish(smoothHair(sp, 6)));
     if (sp.length > 1) {
       const dLine = splinePath(sp);
 
