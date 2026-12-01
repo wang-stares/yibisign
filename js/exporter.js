@@ -49,9 +49,8 @@ function exportSvgNode(scene, { background = true, width, height } = {}) {
     rect.setAttribute('width', String(scene.box.w));
     rect.setAttribute('height', String(scene.box.h));
     rect.setAttribute('fill', scene.preset.bg);
-    const defs = clone.querySelector('defs');
-    if (defs && defs.nextSibling) clone.insertBefore(rect, defs.nextSibling);
-    else clone.insertBefore(rect, clone.firstChild);
+    // 底色必须压在最底下：<defs> 之后不一定是最早画的那一层（一笔的长横就画在 defs 前面）
+    clone.insertBefore(rect, clone.firstChild);
   }
   return clone;
 }

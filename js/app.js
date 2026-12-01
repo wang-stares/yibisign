@@ -62,6 +62,9 @@ function status(msg) {
 
 /** 卡片里那条小样，要能一眼看出这种写法跟别的不一样 */
 function swatchVariant(p) {
+  if (p.cursive) return 'cursive';
+  if (p.swash) return 'swash';
+  if (p.vertical) return 'vertical';
   if (p.sticker) return 'sticker';
   if (p.fill) return p.fill.type === 'dots' ? 'halftone' : 'hatch';
   if (p.ornamentSet === 'heart') return 'heart';
@@ -119,6 +122,18 @@ function swatchSvg(p) {
     body += ornIcon('sparkle', 39, 8, 9, p.accent) + ornIcon('star', 31, 7.5, 7, p.accent);
   } else if (v === 'smile') {
     body += ornIcon('smiley', 38.5, 9.5, 12, p.accent);
+  } else if (v === 'cursive') {
+    body = `<path d="${SWATCH_PATH}" ${base} stroke-width="1.5"/>`
+      + `<path d="M7 28.4 C 18 27.4, 30 28.2, 40.5 26.4" fill="none" stroke="url(#sg-${p.id})" stroke-width=".9" stroke-linecap="round"/>`;
+  } else if (v === 'swash') {
+    body = `<path d="M4 6.2 C 16 3.4, 34 3.6, 44.5 6.4" fill="none" stroke="url(#sg-${p.id})" stroke-width="1.5" stroke-linecap="round"/>`
+      + `<g transform="translate(24 19.4) scale(.8) translate(-24 -15.5)">`
+      + `<path d="${SWATCH_PATH}" ${base} stroke-width="2.6"/></g>`;
+  } else if (v === 'vertical') {
+    body = `<g transform="translate(22 16) rotate(90) scale(.66) translate(-24 -15.5)">`
+      + `<path d="${SWATCH_PATH}" ${base} stroke-width="2.4"/></g>`
+      + `<rect x="31" y="21" width="5.6" height="5.6" rx=".7" fill="${p.accent}" opacity=".88"/>`
+      + `<rect x="32.2" y="22.2" width="3.2" height="3.2" rx=".4" fill="none" stroke="#fff8ee" stroke-width=".4" opacity=".75"/>`;
   }
 
   if (v === 'frame') {
@@ -227,6 +242,8 @@ function renderPresets() {
 
 function syncPaper(preset) {
   const paper = $('#paper');
+  const stage = document.querySelector('.stage-col');
+  if (stage) stage.dataset.ratio = preset.vertical ? 'portrait' : 'landscape';
   paper.dataset.paper = preset.paper;
   paper.dataset.preset = preset.id;
   if (preset.paper === 'light') {
@@ -381,7 +398,15 @@ function mount(next) {
   else $('#paper').querySelector('.paper-inner').prepend(next.svg);
 
   scene = next;
-  window.__scene = scene; // 调试用：方便在控制台/自动化里读当前场景
+  window.__scene = scene;
+  const stage = document.querySelector('.stage-col');
+  if (stage) {
+    const r = Math.min(0.82, Math.max(0.4, next.box.w / next.box.h));
+    stage.style.setProperty('--ratio', r.toFixed(3));
+    // 竖幅只有真的竖起来（全是汉字）才换竖纸；混了西文会退回横排
+    stage.dataset.ratio = next.preset && next.preset.vertical && next.box.h > next.box.w
+      ? 'portrait' : 'landscape';
+  } // 调试用：方便在控制台/自动化里读当前场景
   fx.attach(next.svg, next);
   player = new Player(scene, {
     onFrame: (t) => fx.tick(scene, t),

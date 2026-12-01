@@ -245,6 +245,8 @@ a { color: inherit; }
 }
 
 #sign {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   overflow: visible;
@@ -495,6 +497,13 @@ a { color: inherit; }
   color: #fffaf3;
 }
 .toggle-note { font-size: 10.5px; color: var(--muted); letter-spacing: .04em; }
+
+/* 竖幅：画纸换成竖的，像一张立起来的条幅 */
+.stage-col[data-ratio="portrait"] .paper-inner { aspect-ratio: var(--ratio, .75); }
+.stage-col[data-ratio="portrait"] .paper {
+  max-width: min(100%, calc(76vh * var(--ratio, .75)));
+  margin: 0 auto;
+}
 .chips { display: flex; gap: 5px; flex-wrap: wrap; }
 .chips .chip { padding: 3px 8px; letter-spacing: .08em; }
 

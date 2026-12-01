@@ -25,10 +25,14 @@
   - `sticker: 1` —— 同一批笔画再画一层白色加粗描边垫在下面，再整体投影。
   - `tilt: -2.6` —— 整幅绕画布中心旋转的度数，`box` 要预留 `tiltPad`，否则四角会被切。
   - `ornamentSet: 'heart'|'star'|'smile'` —— 装饰方案名，数据在 `js/ornaments.js`，写法只声明用哪一套。
+  - `cursive: 1` —— 一笔：整幅不建逐笔遮罩，所有笔骨接成一条丝带（`ribbonSamples` 重采样 + `splinePath` 平滑 + `ribbonOutline` 按行进给宽度），再用一条 `mask` 按长度显露；末尾加一条收笔横线。
+  - `swash: 1` —— 长横：先画一道贯通全幅的长弧（挂在墨层之前、位于字下面），`swashLead` 把这 0.56 秒加到所有笔画的起点上。
+  - `vertical: 1` —— 竖幅：版心改纵列，字按 `item.w * 1.04` 依次下移，`totalW` 收成一个字宽；全为汉字时才竖排，含西文自动回到横排；`app.js` 会按 `box` 的长宽比把纸面切成竖的（`--ratio`）。
 - 需要「整层墨再画一遍」的效果（长影 `extrude`、套色 `registers`、故障 `glitch`）走同一条路：`engine.js` 里 `layerShapes` 收集笔画几何，`makeLayer()` 复制一份挂不同滤镜，副本与主笔**共用同一批 mask**，所以写到哪副本跟到哪；`render.js` 里则是先全画进 `ink` 离屏，再 `blitTint()` 染色偏移。不要在滤镜里重复算遮罩。
 - 装饰层（签格框、结构辅助线、集中线、扫描线）必须在 `exportSvgNode()` 里推到终态：框用 `data-reveal` + `data-op`，辅助层用 `data-overlay`；笔尖组用 `class="pen"` 才能被剔除。加新装饰层时别只改屏幕。
 - 笔画数据在运行时按需拉取，仓库内不落地字形文件。
 - 装饰（爱心 / 星星 / 笑脸）是一套独立的路径数据（`js/ornaments.js` 的 `ORNAMENT_PARTS` / `ORNAMENT_SETS`），SVG 与 Canvas 共用同一份 `d`。摆放靠锚点（`top-center / top-left / top-right / over-end / seal-top / right / left / bottom-center`）在 `placeOrnament()` 里算，**画布边界必须把装饰的实际外沿（含 `float` 浮动幅度）算进去**，否则导出会被切边；每帧只改 `opacity` 与 `transform`，不要重建节点。
-- 预设面板按 `PRESET_GROUPS` 分组渲染，现在 8 组 × 3 种（3 列网格，所以分组里的数量要保持 3 的倍数，否则那一行会缺角）；卡片小样由 `app.js` 的 `swatchVariant()` 决定，新增写法要补一种小样，否则网格里看不出差别。
+- 预设面板按 `PRESET_GROUPS` 分组渲染，现在 9 组 × 3 种（3 列网格，所以分组里的数量要保持 3 的倍数，否则那一行会缺角）；卡片小样由 `app.js` 的 `swatchVariant()` 决定，新增写法要补一种小样，否则网格里看不出差别。
+- 构图类写法（一笔 / 长横 / 竖幅）动的是**版式**，不是滤镜：改它们要同时看 `engine.js` 的排版段、`render.js` 的 `swashItem / ribbonItem / underItem` 与 `app.js` 的 `syncPaper()`，三边不同步就会出现「屏幕上有、视频里空」或「纸面被撑变形」。
 - 新增写法的时长可能改变场景总长：签格画完才盖印，`frameStart` 之后的时间要算进 `duration`，`writeEnd` 只表示「字写完」。
 - 分享链接的 hash 参数是契约（`t` 文字、`s` 预设 id、`v` 笔速、`w` 笔锋、`st` 落款开关、`or` 装饰），改参数名属于破坏性变更；删预设 id 要保留回落。

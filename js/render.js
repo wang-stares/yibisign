@@ -184,6 +184,12 @@ export function createRenderer(model) {
     ...f, path: new Path2D(f.d),
   }));
   const frameStart = model.frame ? model.frame.start : Infinity;
+  // 型·构：一笔的长线、长横、收笔线，几何与 SVG 侧同一份
+  const swashItem = model.swash ? { ...model.swash, path: new Path2D(model.swash.d) } : null;
+  const ribbonItem = model.ribbon
+    ? { ...model.ribbon, line: new Path2D(model.ribbon.d), fill: new Path2D(model.ribbon.fillD) }
+    : null;
+  const underItem = model.underline ? { ...model.underline, path: new Path2D(model.underline.d) } : null;
   const burstPaths = model.burst ? model.burst.rays.map((d) => new Path2D(d)) : null;
   const sketchLines = model.sketch
     ? model.sketch.lines.map((l) => ({ ...l, path: new Path2D(l.d) }))
@@ -343,6 +349,23 @@ export function createRenderer(model) {
       }
     };
 
+    // 长横：起手一横贯通全幅，名字写在这条线下面
+    if (swashItem) {
+      const p = progress(time, 0, swashItem.dur);
+      if (p > 0) {
+        dst.save();
+        dst.strokeStyle = paint;
+        dst.lineWidth = swashItem.width;
+        dst.lineCap = 'round';
+        dst.lineJoin = 'round';
+        dst.setLineDash([swashItem.len, swashItem.len]);
+        dst.lineDashOffset = swashItem.len * (1 - ease(p));
+        dst.stroke(swashItem.path);
+        dst.setLineDash([]);
+        dst.restore();
+      }
+    }
+
     // 光绘：整层先垫一层晕开的余晖
     if (trail && hasFull) {
       dst.save();
@@ -360,6 +383,29 @@ export function createRenderer(model) {
       dst.restore();
     }
     paintBody(dst);
+
+    // —— 一笔：整幅只有这一条线 ——
+    if (ribbonItem) {
+      const p = progress(time, 0, ribbonItem.dur);
+      if (p > 0) {
+        octx.setTransform(1, 0, 0, 1, 0, 0);
+        octx.clearRect(0, 0, W, H);
+        apply(octx);
+        octx.strokeStyle = '#fff';
+        octx.lineWidth = ribbonItem.width * 2.2;
+        octx.lineCap = 'round';
+        octx.lineJoin = 'round';
+        octx.setLineDash([ribbonItem.len, ribbonItem.len]);
+        octx.lineDashOffset = ribbonItem.len * (1 - ease(p));
+        octx.stroke(ribbonItem.line);
+        octx.setLineDash([]);
+        octx.globalCompositeOperation = 'source-in';
+        octx.fillStyle = paint;
+        octx.fill(ribbonItem.fill);
+        octx.globalCompositeOperation = 'source-over';
+        blit(dst);
+      }
+    }
 
     // —— 正在写的这一笔 ——
     if (active) {
@@ -573,6 +619,23 @@ export function createRenderer(model) {
       ctx.beginPath(); ctx.arc(px, py, 15 * penK, 0, Math.PI * 2); ctx.fill();
       ctx.globalAlpha = 1;
       ctx.beginPath(); ctx.arc(px, py, 7 * penK, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // —— 一笔的收笔线：名字写完，从左边兜回来压一条细横 ——
+    if (underItem) {
+      const p = progress(time, underItem.t0, underItem.dur);
+      if (p > 0) {
+        ctx.save();
+        apply(ctx);
+        ctx.strokeStyle = paint;
+        ctx.lineWidth = underItem.width;
+        ctx.lineCap = 'round';
+        ctx.setLineDash([underItem.len, underItem.len]);
+        ctx.lineDashOffset = underItem.len * (1 - ease(p));
+        ctx.stroke(underItem.path);
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
     }
 
     // —— 落款朱印 ——
