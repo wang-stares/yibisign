@@ -34,6 +34,24 @@ function exportSvgNode(scene, { background = true, width, height } = {}) {
     if (op) n.setAttribute('stroke-opacity', op);
   });
   clone.querySelectorAll('[data-overlay]').forEach((n) => n.setAttribute('opacity', '1'));
+  // 趣 · 玩：荧光笔的色条与礼花纸片也要推到写完的样子，否则导出的是一张空白
+  const band = scene.model && scene.model.band;
+  if (band) {
+    clone.querySelectorAll('[data-band]').forEach((n) => {
+      if (band.axis === 'y') n.setAttribute('height', String(band.h));
+      else n.setAttribute('width', String(band.w));
+    });
+  }
+  const confetti = scene.model && scene.model.confetti;
+  if (confetti) {
+    const nodes = clone.querySelectorAll('[data-confetti]');
+    confetti.pieces.forEach((o, i) => {
+      const n = nodes[i];
+      if (!n) return;
+      n.setAttribute('opacity', '1');
+      n.setAttribute('transform', `translate(${o.x} ${o.y}) rotate(${o.rot}) scale(${o.size})`);
+    });
+  }
   // 去掉笔尖
   clone.querySelectorAll('g.pen').forEach((g) => g.remove());
 

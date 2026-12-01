@@ -18,7 +18,10 @@
  *   glitch    —— 故障：横向错位切片、色散与扫描线
  *   fill      —— 图案填墨：网点 / 排线 / 网格，换的是字的质感
  *   sticker   —— 贴纸：白色刀模边 + 投影
+ *   gradient  —— 墨色渐变的方向与跨度（相对幅面 0–1，默认 0,0 → 0.72,1）
  *   tilt      —— 整幅微倾
+ *   band      —— 高亮：字写过去就有一条荧光笔压在字后
+ *   confetti  —— 礼花：写完从名字周围炸开一把彩纸
  *   ornamentSet —— 写完浮上来的装饰：爱心 / 星星 / 笑脸
  * 参数在 engine.js / render.js 里各实现一次（SVG 与 Canvas），共用同一份几何。
  */
@@ -307,6 +310,51 @@ export const PRESETS = [
     ],
     latinFont: '"Caveat", "Bradley Hand", cursive',
     accent: '#9ff2ff',
+  },
+  {
+    id: 'rainbow',
+    name: '彩虹',
+    tag: '七彩 · 流动',
+    group: '趣 · 玩',
+    paper: 'light',
+    bg: '#fffaf2',
+    stops: ['#ff5d5d', '#ff9f2e', '#ffd93d', '#49c96d', '#3aa8ff', '#8a6bff'],
+    gradient: { x1: 0.02, y1: 0.62, x2: 0.94, y2: 0.34 },
+    glow: 0.2,
+    rough: 0.5,
+    weight: 2,
+    latinFont: '"Caveat", "Bradley Hand", cursive',
+    accent: '#8a6bff',
+  },
+  {
+    id: 'marker',
+    name: '荧光',
+    tag: '划重点 · 高亮',
+    group: '趣 · 玩',
+    paper: 'light',
+    bg: '#fffdf5',
+    stops: ['#232120', '#0e0d0c'],
+    glow: 0.02,
+    rough: 0.7,
+    weight: 1,
+    band: { color: '#ffe23a', opacity: 0.6, tilt: -1.4, cover: 0.46 },
+    latinFont: '"Caveat", "Bradley Hand", cursive',
+    accent: '#c9a300',
+  },
+  {
+    id: 'confetti',
+    name: '礼花',
+    tag: '彩纸 · 炸开',
+    group: '趣 · 玩',
+    paper: 'light',
+    bg: '#fffdf7',
+    stops: ['#2b2545', '#161226', '#3a3157'],
+    glow: 0.04,
+    rough: 0.62,
+    weight: 2,
+    confetti: 1,
+    latinFont: '"Caveat", "Bradley Hand", cursive',
+    accent: '#ffc53d',
   },
 
   /* ---------------- 彩 · 饰 ---------------- */

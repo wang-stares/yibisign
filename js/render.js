@@ -191,6 +191,11 @@ export function createRenderer(model) {
     : null;
   const underItem = model.underline ? { ...model.underline, path: new Path2D(model.underline.d) } : null;
   const burstPaths = model.burst ? model.burst.rays.map((d) => new Path2D(d)) : null;
+  // 趣味：荧光笔的底条、礼花的纸片，几何同样取自 engine
+  const bandSpec = model.band || null;
+  const confetti = model.confetti
+    ? { ...model.confetti, pieces: model.confetti.pieces.map((o) => ({ ...o, path: new Path2D(o.d) })) }
+    : null;
   const sketchLines = model.sketch
     ? model.sketch.lines.map((l) => ({ ...l, path: new Path2D(l.d) }))
     : null;
@@ -241,11 +246,65 @@ export function createRenderer(model) {
     }
     apply(dst);
 
-    const grad = dst.createLinearGradient(box.x, box.y, box.x + box.w * 0.72, box.y + box.h);
+    const gp = preset.gradient || { x1: 0, y1: 0, x2: 0.72, y2: 1 };
+    const grad = dst.createLinearGradient(
+      box.x + box.w * gp.x1, box.y + box.h * gp.y1,
+      box.x + box.w * gp.x2, box.y + box.h * gp.y2,
+    );
     preset.stops.forEach((c, i) => grad.addColorStop(i / Math.max(1, preset.stops.length - 1), c));
     const paint = model.fill ? makeFillPaint(dst, model.fill, preset.stops[0]) : grad;
 
     if (useOff || burstPaths || sketchLines) apply(ctx);
+
+    // 趣味：荧光笔垫在最下面，字压在高亮上
+    if (bandSpec) {
+      const p = ease(Math.min(1, Math.max(0, time / Math.max(0.5, model.writeEnd * 0.94))));
+      const bw = bandSpec.axis === 'x' ? bandSpec.w * p : bandSpec.w;
+      const bh = bandSpec.axis === 'y' ? bandSpec.h * p : bandSpec.h;
+      if (bw > 0.4 && bh > 0.4) {
+        ctx.save();
+        const bg = bandSpec.axis === 'x'
+          ? ctx.createLinearGradient(bandSpec.x, bandSpec.cy, bandSpec.x + bandSpec.w, bandSpec.cy)
+          : ctx.createLinearGradient(bandSpec.cx, bandSpec.y, bandSpec.cx, bandSpec.y + bandSpec.h);
+        const hex = bandSpec.color.replace('#', '');
+        const rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+        [[0, 0.1], [0.08, 0.94], [0.9, 0.94], [1, 0.16]].forEach(([o, kk]) => {
+          bg.addColorStop(o, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${+(bandSpec.opacity * kk).toFixed(3)})`);
+        });
+        // 与 SVG 一致：两头淡，中间实
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = bg;
+        if (bandSpec.tilt) {
+          ctx.translate(bandSpec.cx, bandSpec.cy);
+          ctx.rotate((bandSpec.tilt * Math.PI) / 180);
+          ctx.translate(-bandSpec.cx, -bandSpec.cy);
+        }
+        roundRect(ctx, bandSpec.x, bandSpec.y, bw, bh, Math.min(bandSpec.h * 0.24, 34));
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // 趣味：礼花从名字里炸开，再慢慢落定
+    if (confetti) {
+      for (const o of confetti.pieces) {
+        const p = Math.min(1, Math.max(0, (time - o.t0) / 0.46));
+        if (p <= 0) continue;
+        const e = ease(p);
+        const back = 1 - e;
+        const x = o.x + (confetti.cx - o.x) * back * 0.42;
+        const y = o.y + (confetti.cy - o.y) * back * 0.42 - o.fall * back;
+        const sc = o.size * (1 + 0.18 * Math.sin(p * Math.PI));
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, p * 3.2);
+        ctx.translate(x, y);
+        ctx.rotate(((o.rot + back * 46) * Math.PI) / 180);
+        ctx.scale(sc, sc);
+        ctx.fillStyle = o.color;
+        ctx.fill(o.path);
+        ctx.restore();
+      }
+    }
 
     // 漫画：集中线 + 网点
     if (burstPaths) {

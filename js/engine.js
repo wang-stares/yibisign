@@ -201,6 +201,7 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
   const fillMode = preset.fill ? preset.fill.type : null;
   const sticker = !!preset.sticker;
   const tilt = preset.tilt || 0;
+  const band = preset.band || null;
   // 排版是独立于写法的一层：同一个「墨韵」也能换成一笔、长横或竖幅
   const cursive = layout === 'cursive';
   const swash = layout === 'swash';
@@ -299,6 +300,35 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
   }
   const inkBox = { x: -16, y: top - 16, w: layoutW + 32, h: contentBottom - top + 32 };
   const sketchSpec = sketch ? buildSketch(laid, inkBox) : null;
+
+  // —— 3.6 高亮：一条荧光笔垫在字后面，写到哪亮到哪 ——
+  let bandSpec = null;
+  if (band) {
+    const cover = band.cover == null ? 0.56 : band.cover;
+    const flat = (contentBottom - top) * cover;
+    if (verticalMode) {
+      const w = EM * 1.1;
+      const h = (contentBottom - top) * 0.96;
+      const x = (EM - w) / 2;
+      const y = (top + contentBottom) / 2 - h / 2;
+      bandSpec = {
+        x, y, w, h, axis: 'y',
+        cx: x + w / 2, cy: y + h / 2,
+        color: band.color, opacity: band.opacity == null ? 0.6 : band.opacity,
+        tilt: (band.tilt || 0) * 0.5,
+      };
+    } else {
+      const w = totalW + 54;
+      const x = -27;
+      const cy = (top + contentBottom) / 2 + (contentBottom - top) * 0.11;
+      bandSpec = {
+        x, y: cy - flat / 2, w, h: flat, axis: 'x',
+        cx: x + w / 2, cy,
+        color: band.color, opacity: band.opacity == null ? 0.6 : band.opacity,
+        tilt: band.tilt || 0,
+      };
+    }
+  }
   const burstSpec = comic ? buildBurst(box, totalW / 2, (top + contentBottom) / 2, 34) : null;
 
   // —— 4. 画布 ——
@@ -313,13 +343,14 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
   const defs = el('defs');
 
   // 墨色渐变（贯穿整幅签名）
+  const gp = preset.gradient || { x1: 0, y1: 0, x2: 0.72, y2: 1 };
   const grad = el('linearGradient', {
     id: 'ink-grad',
     gradientUnits: 'userSpaceOnUse',
-    x1: box.x,
-    y1: box.y,
-    x2: box.x + box.w * 0.72,
-    y2: box.y + box.h,
+    x1: box.x + box.w * gp.x1,
+    y1: box.y + box.h * gp.y1,
+    x2: box.x + box.w * gp.x2,
+    y2: box.y + box.h * gp.y2,
   });
   preset.stops.forEach((color, i) => {
     grad.appendChild(el('stop', {
@@ -663,6 +694,47 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
 
   svg.appendChild(defs);
 
+  // 趣 · 玩：荧光笔垫在最下面一层，字压在高亮上
+  let bandNode = null;
+  if (bandSpec) {
+    const attrs = {
+      x: round(bandSpec.x),
+      y: round(bandSpec.y),
+      width: math1(bandSpec.axis === 'x' ? 0.01 : bandSpec.w),
+      height: math1(bandSpec.axis === 'y' ? 0.01 : bandSpec.h),
+      rx: math1(Math.min(bandSpec.h * 0.24, 34)),
+      fill: bandSpec.color,
+      opacity: String(bandSpec.opacity),
+    };
+    // 借墨层的毛边滤镜，让色条边缘像真划上去的
+    if (preset.rough > 0.01) attrs.filter = 'url(#ink-fx)';
+    if (bandSpec.tilt) {
+      attrs.transform = `rotate(${round(bandSpec.tilt)} ${round(bandSpec.cx)} ${round(bandSpec.cy)})`;
+    }
+    // 两头淡、中间实：像荧光笔起笔和收笔时手上松了一下
+    const bg0 = el('linearGradient', {
+      id: 'band-grad',
+      gradientUnits: 'userSpaceOnUse',
+      x1: round(bandSpec.axis === 'x' ? bandSpec.x : bandSpec.cx),
+      y1: round(bandSpec.axis === 'x' ? bandSpec.cy : bandSpec.y),
+      x2: round(bandSpec.axis === 'x' ? bandSpec.x + bandSpec.w : bandSpec.cx),
+      y2: round(bandSpec.axis === 'x' ? bandSpec.cy : bandSpec.y + bandSpec.h),
+    });
+    [[0, 0.1], [0.08, 0.94], [0.9, 0.94], [1, 0.16]].forEach(([o, k]) => {
+      bg0.appendChild(el('stop', {
+        offset: String(o),
+        'stop-color': bandSpec.color,
+        'stop-opacity': String(+(bandSpec.opacity * k).toFixed(3)),
+      }));
+    });
+    defs.appendChild(bg0);
+    attrs.fill = 'url(#band-grad)';
+    attrs.opacity = '1';
+    attrs['data-band'] = '1';
+    bandNode = el('rect', attrs);
+    svg.appendChild(bandNode);
+  }
+
   // 版 · 面：集中线在墨层之下，随开场一起亮起来
   let burstGroup = null;
   if (comic && burstSpec) {
@@ -919,6 +991,30 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
     for (const r of latinRuns) { r.t0 *= k; r.dur *= k; }
   }
   const writeEnd = baseDuration * k;
+
+  // 礼花：字写完那一下，从名字四周炸开一把彩纸
+  let confettiSpec = null;
+  let confettiNodes = null;
+  if (preset.confetti) {
+    const spanX = totalW;
+    const spanY = Math.max(1, contentBottom - top);
+    // 竖幅时幅面又高又窄，纸片要跟着高度放大、加密，不然全挤在字缝里
+    const unit = Math.max(2.2, Math.max(spanX, spanY * 0.55) / 560);
+    confettiSpec = buildConfetti({
+      cx: totalW / 2,
+      cy: (top + contentBottom) / 2,
+      rx: spanX * 0.37 + unit * 4,
+      ry: Math.max(120, spanY * 0.48),
+      unit,
+      count: Math.min(120, Math.max(26, Math.round(laid.length * 16 * Math.sqrt(Math.max(1, spanY / spanX))))),
+    });
+    confettiNodes = confettiSpec.pieces.map((o) => {
+      o.t0 = writeEnd + 0.05 + o.delay;
+      const node = el('path', { d: o.d, fill: o.color, opacity: '0', 'data-confetti': '1' });
+      svg.insertBefore(node, inkGroup);   // 纸片垫在字后面，不挡笔画
+      return node;
+    });
+  }
   // 装饰在字写完后再一个个浮上来
   const ornAt = writeEnd + 0.06;
   for (const o of ornaments) {
@@ -934,6 +1030,7 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
     writeEnd,
     frameEnd + 0.12,
     ornEnd + 0.08,
+    confettiSpec ? writeEnd + 1.04 : 0,
     underNode ? underT0 + underDur + 0.06 : 0,
   );
   if (sealGroup) sealAt = tail + 0.1;
@@ -1065,6 +1162,39 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
       }
     }
 
+    // 高亮：笔走到哪，荧光笔划到哪
+    if (bandNode) {
+      const p = ease(Math.min(1, Math.max(0, time / Math.max(0.5, writeEnd * 0.94))));
+      if (p !== bandNode._p) {
+        bandNode._p = p;
+        if (bandSpec.axis === 'x') {
+          bandNode.setAttribute('width', math1(Math.max(0.01, bandSpec.w * p)));
+        } else {
+          bandNode.setAttribute('height', math1(Math.max(0.01, bandSpec.h * p)));
+        }
+      }
+    }
+
+    // 礼花：写完才炸开，纸片从名字里飞出去再落定
+    if (confettiNodes) {
+      const dcx = confettiSpec.cx;
+      const dcy = confettiSpec.cy;
+      for (let i = 0; i < confettiNodes.length; i += 1) {
+        const o = confettiSpec.pieces[i];
+        const p = Math.min(1, Math.max(0, (time - o.t0) / 0.46));
+        if (p === o._p) continue;
+        o._p = p;
+        const e = ease(p);
+        const back = 1 - e;
+        const x = o.x + (dcx - o.x) * back * 0.42;
+        const y = o.y + (dcy - o.y) * back * 0.42 - o.fall * back;
+        const sc = o.size * (1 + 0.18 * Math.sin(p * Math.PI));
+        confettiNodes[i].setAttribute('opacity', String(round(p <= 0 ? 0 : Math.min(1, p * 3.2))));
+        confettiNodes[i].setAttribute('transform',
+          `translate(${round(x)} ${round(y)}) rotate(${round(o.rot + back * 46)}) scale(${sc.toFixed(3)})`);
+      }
+    }
+
     // 签格：写完再把名字围起来，一笔绕完
     for (const f of frameItems) {
       const p = Math.min(1, Math.max(0, (time - (frameStart + f.t0)) / f.dur));
@@ -1189,6 +1319,15 @@ export function buildScene({ text, preset, layout = 'flow', weight = 0, speed = 
         fade: Math.max(0.3, writeEnd * 0.28),
       },
       burst: burstSpec && { rays: burstSpec.rays },
+      band: bandSpec,
+      confetti: confettiSpec && {
+        cx: confettiSpec.cx,
+        cy: confettiSpec.cy,
+        pieces: confettiSpec.pieces.map((o) => ({
+          d: o.d, x: o.x, y: o.y, rot: o.rot, size: o.size, color: o.color,
+          t0: o.t0, fall: o.fall,
+        })),
+      },
       registers,
       extrude,
       glitchBands,
@@ -1636,8 +1775,7 @@ function buildSketch(laid, inkBox) {
 }
 
 /** 漫画的集中线：从字心向外甩出的长三角形 */
-function buildBurst(box, cx, cy, count) {
-  const rnd = rng(31);
+function buildBurst(box, cx, cy, count) {  const rnd = rng(31);
   const R = Math.hypot(box.w, box.h) * 0.66;
   const inner = Math.min(box.w, 1600) * 0.1;
   const rays = [];
@@ -1654,6 +1792,42 @@ function buildBurst(box, cx, cy, count) {
     rays.push(`M ${round(ix)} ${round(iy)} L ${round(x1)} ${round(y1)} L ${round(x2)} ${round(y2)} Z`);
   }
   return { rays };
+}
+
+/**
+ * 礼花：写完从名字四周炸开一把彩纸。
+ * 几何与落点在这里一次算定，SVG 与 Canvas 共用同一批路径。
+ */
+function buildConfetti({ cx, cy, rx, ry, unit = 4, count = 34 }) {
+  const rnd = rng(20261201);
+  const palette = ['#ff5a5f', '#ffc53d', '#4ecdc4', '#7c6bff', '#ff9f1c', '#3ec1ff', '#ff8fb1'];
+  // 四种纸片，都以原点为中心，方便整体旋转缩放
+  const shapes = [
+    'M -6.4 -3.6 L 6.4 -3.6 L 6.4 3.6 L -6.4 3.6 Z',   // 纸条
+    'M 0 -4.4 A 4.4 4.4 0 1 0 0 4.4 A 4.4 4.4 0 1 0 0 -4.4 Z', // 圆点
+    'M -5.4 4 L 0 -4.8 L 5.4 4 Z',                       // 三角
+    'M 0 -7.4 C 4.6 -2.6 4.6 2.2 0 6.4 C -4.6 2.2 -4.6 -2.6 0 -7.4 Z', // 花瓣
+  ];
+  const pieces = [];
+  for (let i = 0; i < count; i += 1) {
+    const a = (i / count) * Math.PI * 2 + (rnd() - 0.5) * 0.5;
+    const rad = 0.4 + rnd() * 0.78;
+    const x = cx + Math.cos(a) * rx * rad;
+    const y = cy + Math.sin(a) * ry * rad;
+    const pick = rnd();
+    const idx = pick < 0.42 ? 0 : pick < 0.7 ? 1 : pick < 0.88 ? 2 : 3;
+    pieces.push({
+      d: shapes[idx],
+      x: round(x),
+      y: round(y),
+      rot: Math.round((rnd() - 0.5) * 150),
+      size: +(unit * (0.5 + rnd() * 0.62)).toFixed(3),
+      color: palette[i % palette.length],
+      delay: +(rnd() * 0.42).toFixed(3),
+      fall: Math.round(unit * (6 + rnd() * 11)),
+    });
+  }
+  return { pieces, cx, cy };
 }
 
 /* ---------------- 复制层用的滤镜 ---------------- */

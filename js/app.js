@@ -68,6 +68,8 @@ function status(msg) {
 
 /** 卡片里那条小样，要能一眼看出这种写法跟别的不一样 */
 function swatchVariant(p) {
+  if (p.band) return 'band';
+  if (p.confetti) return 'confetti';
   if (p.sticker) return 'sticker';
   if (p.fill) return p.fill.type === 'dots' ? 'halftone' : 'hatch';
   if (p.ornamentSet === 'heart') return 'heart';
@@ -110,6 +112,23 @@ function swatchSvg(p) {
          stroke-linecap="butt" stroke-linejoin="round" stroke-dasharray="3.4 2.1"/>`
     : `<path d="${SWATCH_PATH}" ${base} stroke-width="${v === 'hollow' ? '1.2' : '2.8'}"
       ${v === 'dots' ? 'stroke-dasharray="0.6 3.6"' : ''}/>`;
+
+  // 趣味：荧光笔的小样把色条压在字后，礼花的小样直接撒几片彩纸
+  let pre = '';
+  if (v === 'band') {
+    pre = `<rect x="4" y="14.2" width="40" height="9.4" rx="2.2"
+      fill="url(#bg-${p.id})" transform="rotate(-1.4 24 18.9)"/>`;
+  } else if (v === 'confetti') {
+    pre = `<g>
+      <rect x="3.2" y="4.4" width="5" height="2.8" rx=".5" fill="#ff5a5f" transform="rotate(-22 5.7 5.8)"/>
+      <rect x="39" y="6" width="4.6" height="2.6" rx=".5" fill="#4ecdc4" transform="rotate(18 41.3 7.3)"/>
+      <circle cx="7.4" cy="20.6" r="1.5" fill="#ffc53d"/>
+      <circle cx="41.2" cy="18.4" r="1.3" fill="#7c6bff"/>
+      <path d="M0 -3.4 L4.4 2.6 L-4.4 2.6 Z" fill="#ff9f1c" transform="translate(44 25.4) rotate(14) scale(.78)"/>
+      <path d="M0 -3.4 L4.4 2.6 L-4.4 2.6 Z" fill="#3ec1ff" transform="translate(5.6 28.4) rotate(-16) scale(.66)"/>
+      <rect x="20" y="2.4" width="4.2" height="2.4" rx=".5" fill="#ff8fb1" transform="rotate(-8 22 3.6)"/>
+    </g>`;
+  }
 
   if (v === 'halftone' || v === 'hatch') {
     body = `<path d="${SWATCH_PATH}" fill="url(#fp-${p.id})" stroke="url(#fp-${p.id})"
@@ -198,6 +217,13 @@ function swatchSvg(p) {
          patternTransform="rotate(40)">
          <rect x="0" y="0" width=".8" height="1.9" fill="${p.stops[0]}"/></pattern>`);
   }
+  if (v === 'band') {
+    extraParts.push(`<linearGradient id="bg-${p.id}" x1="0" y1="0" x2="1" y2="0">
+         <stop offset="0" stop-color="${p.band.color}" stop-opacity=".08"/>
+         <stop offset=".12" stop-color="${p.band.color}" stop-opacity=".86"/>
+         <stop offset=".88" stop-color="${p.band.color}" stop-opacity=".86"/>
+         <stop offset="1" stop-color="${p.band.color}" stop-opacity=".12"/></linearGradient>`);
+  }
   if (v === 'sticker') {
     extraParts.push(`<filter id="sh-${p.id}" x="-30%" y="-30%" width="160%" height="180%">
          <feDropShadow dx="0" dy="1.2" stdDeviation=".9" flood-color="#2a2724" flood-opacity=".35"/></filter>`);
@@ -206,7 +232,7 @@ function swatchSvg(p) {
 
   return `<svg viewBox="0 0 48 32" aria-hidden="true" preserveAspectRatio="xMidYMid meet">
       <defs><linearGradient id="sg-${p.id}" x1="0" y1="0" x2="1" y2="1">${stops}</linearGradient>${extra}</defs>
-      ${body}
+      ${pre}${body}
     </svg>`;
 }
 

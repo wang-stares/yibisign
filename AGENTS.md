@@ -33,7 +33,7 @@
 - 装饰层（签格框、结构辅助线、集中线、扫描线）必须在 `exportSvgNode()` 里推到终态：框用 `data-reveal` + `data-op`，辅助层用 `data-overlay`；笔尖组用 `class="pen"` 才能被剔除。加新装饰层时别只改屏幕。
 - 笔画数据在运行时按需拉取，仓库内不落地字形文件。
 - 装饰（爱心 / 星星 / 笑脸）是一套独立的路径数据（`js/ornaments.js` 的 `ORNAMENT_PARTS` / `ORNAMENT_SETS`），SVG 与 Canvas 共用同一份 `d`。摆放靠锚点（`top-center / top-left / top-right / over-end / seal-top / right / left / bottom-center`）在 `placeOrnament()` 里算，**画布边界必须把装饰的实际外沿（含 `float` 浮动幅度）算进去**，否则导出会被切边；每帧只改 `opacity` 与 `transform`，不要重建节点。
-- 预设面板按 `PRESET_GROUPS` 分组渲染，现在 8 组 × 3 种（3 列网格，所以分组里的数量要保持 3 的倍数，否则那一行会缺角）；卡片小样由 `app.js` 的 `swatchVariant()` 决定，新增写法要补一种小样，否则网格里看不出差别。
+- 预设面板按 `PRESET_GROUPS` 分组渲染，现在 8 组（「趣 · 玩」6 种，其余每组 3 种；3 列网格，分组里的数量要保持 3 的倍数，否则那一行会缺角）；卡片小样由 `app.js` 的 `swatchVariant()` 决定，新增写法要补一种小样，否则网格里看不出差别。
 - 构图类写法（一笔 / 长横 / 竖幅）动的是**版式**，不是滤镜：改它们要同时看 `engine.js` 的排版段、`render.js` 的 `swashItem / ribbonItem / underItem` 与 `app.js` 的 `syncPaper()`，三边不同步就会出现「屏幕上有、视频里空」或「纸面被撑变形」。
 - 导出入口在纸下的 `.stage-actions`（不在右栏）：`#pngBtn / #svgBtn / #videoBtn / #copyBtn / #linkBtn`，`withBusy()` 统一禁用这一组；复制图片走 `renderCanvas({background:false})` 取透明底，别再存一份导出逻辑。
 - 页面是「工作台」版式：`.masthead`（一行报头）→ `.studio`（左 `.stage-col` / 右 `.panel`）。桌面端 `.stage-col` 用 `position: sticky` 钉在视口里、高度 `calc(100dvh - var(--bar-h) - var(--mast-h))`，分栏细线由 `.studio::after` 画（**不要**给 `.stage-col` 加 `border-right`，它跟着纸面滚，滚到底会断）；`.stage-piece` 必须同时包住 `.paper` 与 `.stage-caption`，展签才能撑满纸宽；`--mast-h` 与报头实际高度要一致，否则首屏纸面会偏。
