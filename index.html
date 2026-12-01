@@ -39,31 +39,34 @@
 
 <main id="top">
 
-  <section class="intro">
-    <p class="kicker">创意签名生成器</p>
+  <section class="masthead">
     <h1>一笔，<em>成签</em></h1>
-    <p class="lede">输入名字，挑一种写法，它会按真实笔顺一笔一画写完。</p>
+    <span class="masthead-kicker">创意签名生成器</span>
+    <p class="lede">输入名字，挑一种写法与排版，它会按真实笔顺一笔一画写完。</p>
   </section>
 
   <section class="studio" id="studio">
     <div class="stage-col">
-      <div class="paper" id="paper">
-        <div class="paper-inner">
-          <svg id="sign" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="签名动画"></svg>
-          <div class="placeholder" id="placeholder">在这里写下你的名字</div>
+      <div class="stage-mat">
+        <div class="stage-piece">
+          <div class="paper" id="paper">
+            <div class="paper-inner">
+              <svg id="sign" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="签名动画"></svg>
+              <div class="placeholder" id="placeholder">在这里写下你的名字</div>
+            </div>
+            <button class="replay" id="replayBtn" type="button" title="重新书写" aria-label="重新书写">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4.5V11h-6.2"/></svg>
+            </button>
+          </div>
+          <div class="stage-caption">
+            <span class="cap-tag" id="paperTag">墨韵 · 宣纸</span>
+            <span class="cap-status" id="status" role="status">准备中…</span>
+          </div>
         </div>
-        <div class="paper-foot">
-          <span class="paper-tag" id="paperTag">墨韵 · 宣纸</span>
-          <span class="paper-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-        </div>
-        <button class="replay" id="replayBtn" type="button" title="重新书写" aria-label="重新书写">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4.5V11h-6.2"/></svg>
-        </button>
       </div>
-      <p class="stage-note" id="status" role="status">准备中…</p>
     </div>
 
-    <aside class="panel" aria-label="控制面板">
+    <aside class="panel" id="panel" data-tab="presets" aria-label="控制面板">
       <section class="block">
         <div class="block-head"><span class="idx">01</span><h2>写下文字</h2></div>
         <div class="input-wrap">
@@ -78,12 +81,18 @@
         </div>
       </section>
 
-      <section class="block">
+      <div class="tabs" id="tabs" role="tablist" aria-label="面板分栏">
+        <button type="button" role="tab" data-tab="presets" aria-selected="true" aria-controls="blockPresets">写法</button>
+        <button type="button" role="tab" data-tab="knobs" aria-selected="false" aria-controls="blockKnobs">调笔</button>
+        <button type="button" role="tab" data-tab="export" aria-selected="false" aria-controls="blockExport">导出</button>
+      </div>
+
+      <section class="block" id="blockPresets" data-block="presets">
         <div class="block-head"><span class="idx">02</span><h2>选一种写法</h2></div>
         <div class="presets" id="presets"></div>
       </section>
 
-      <section class="block">
+      <section class="block" id="blockKnobs" data-block="knobs">
         <div class="block-head"><span class="idx">03</span><h2>调笔</h2></div>
         <label class="range">
           <span class="range-name">笔速</span>
@@ -103,12 +112,10 @@
             <button class="chip" type="button" data-lay="swash" aria-pressed="false">长横</button>
             <button class="chip" type="button" data-lay="vertical" aria-pressed="false">竖幅</button>
           </div>
-          <span class="toggle-note">叠在任意写法上</span>
         </div>
         <div class="toggle-row">
           <span class="range-name">落款</span>
           <button id="sealBtn" class="chip" type="button" aria-pressed="true">盖</button>
-          <span class="toggle-note">朱印 · 写完才落</span>
         </div>
         <div class="toggle-row">
           <span class="range-name">装饰</span>
@@ -118,11 +125,12 @@
             <button class="chip" type="button" data-orn="star" aria-pressed="false">星星</button>
             <button class="chip" type="button" data-orn="smile" aria-pressed="false">笑脸</button>
           </div>
-          <span class="toggle-note">可叠加到任意写法</span>
         </div>
+        <p class="hint">排版与装饰可叠加到任意写法，朱印在写完时才落。</p>
+
       </section>
 
-      <section class="block">
+      <section class="block" id="blockExport" data-block="export">
         <div class="block-head"><span class="idx">04</span><h2>带走</h2></div>
         <div class="actions">
           <button id="playBtn" class="btn primary" type="button">再写一遍</button>
@@ -146,7 +154,7 @@
     <article>
       <span class="num">02</span>
       <h3>二十四种写法 · 四种排版</h3>
-      <p>不止换色：枯笔把墨写在纸上裂成飞白，双钩只留轮廓，浮雕迎着光凸起，光绘拖出余晖，签格围一圈手绘的框，立体沿四十五度堆出长影，故障把字切成错位的横条；网点与排线直接把字形换成印刷的质感，贴纸给字压一道白色刀模边；写法之外还有排版：横排、一笔、长横、竖幅，叠在任意一种写法上都能用，墨韵可以竖排，朱砂可以一笔。写完还能落一枚朱印、浮上一颗爱心、星星或笑脸。</p>
+      <p>枯笔飞白、双钩中空、浮雕迎光、光绘余晖、签格围框、立体长影、故障错位；网点与排线把字换成印刷质感，贴纸压一道白色刀模边。写法之外的排版——横排、一笔、长横、竖幅——叠在任意一种写法上都成立。</p>
     </article>
     <article>
       <span class="num">03</span>
@@ -160,7 +168,7 @@
 <footer class="foot">
   <div class="foot-left">
     <span class="brand-name">一笔签</span>
-    <span class="ver" id="verText">v1.4.0</span>
+    <span class="ver" id="verText">v1.5.0</span>
   </div>
   <div class="foot-right">
     <span>笔画数据 <a href="https://github.com/skishore/makemeahanzi" target="_blank" rel="noopener">Make Me a Hanzi</a></span>

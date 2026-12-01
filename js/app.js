@@ -556,6 +556,55 @@ function withBusy(label, fn) {
   };
 }
 
+/* 窄屏：量一次画案高度，Tab 条贴在它下面 */
+function initStageVar() {
+  const stage = document.querySelector('.stage-col');
+  if (!stage || !window.ResizeObserver) return;
+  const set = () => document.documentElement.style.setProperty('--stage-h', stage.offsetHeight + 'px');
+  set();
+  new ResizeObserver(set).observe(stage);
+  window.addEventListener('resize', set);
+}
+
+/* 窄屏分栏：写法 / 调笔 / 导出 */
+function initTabs() {
+  const panel = $('#panel');
+  const tabs = $('#tabs');
+  if (!panel || !tabs) return;
+  const buttons = [...tabs.querySelectorAll('button[data-tab]')];
+  const sync = (name) => {
+    panel.dataset.tab = name;
+    buttons.forEach((b) => {
+      const on = b.dataset.tab === name;
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+    });
+  };
+  tabs.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-tab]');
+    if (!btn) return;
+    const changed = panel.dataset.tab !== btn.dataset.tab;
+    sync(btn.dataset.tab);
+    // 切完把新内容顶到 Tab 条下沿：第一行就在眼前，纸面仍钉在上面
+    if (!changed) return;
+    const block = panel.querySelector(`.block[data-block="${btn.dataset.tab}"]`);
+    if (!block) return;
+    const stick = parseFloat(getComputedStyle(tabs).top) || 0;
+    const blockTop = block.getBoundingClientRect().top + window.scrollY;
+    const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const target = Math.min(Math.max(0, blockTop - stick - tabs.offsetHeight - 4), max);
+    if (Math.abs(window.scrollY - target) > 4) window.scrollTo({ top: target, behavior: 'smooth' });
+  });
+  tabs.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const i = buttons.findIndex((b) => b.dataset.tab === panel.dataset.tab);
+    const next = buttons[(i + (e.key === 'ArrowRight' ? 1 : buttons.length - 1)) % buttons.length];
+    next.focus();
+    sync(next.dataset.tab);
+  });
+  sync(panel.dataset.tab || 'presets');
+}
+
 $('#playBtn').addEventListener('click', () => {
   if (!scene || busy) return;
   player.play();
@@ -618,6 +667,8 @@ async function showVersion() {
 async function main() {
   readHash();
   renderPresets();
+  initTabs();
+  initStageVar();
   syncPaper(PRESET_MAP[state.presetId] || PRESETS[0]);
 
   $('#textInput').value = state.text;
