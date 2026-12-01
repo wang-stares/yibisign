@@ -2,7 +2,8 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4efe4">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>一笔签 · 创意签名生成器</title>
 <meta name="description" content="输入名字，挑一种写法，让签名按真实笔顺在纸上写完。二十四种写法分八组：墨纸、笔法、光影、质感、版面、趣玩、彩饰与印样，涵盖枯笔飞白、双钩、浮雕、光绘、星尘、水墨、签格、结构、漫画、立体、故障、网点、排线与贴纸；另有横排、一笔、长横、竖幅四种排版，可叠在任意写法上，还能加爱心、星星或笑脸，可导出 PNG、SVG 与书写视频。">
 <meta name="color-scheme" content="light">
@@ -62,6 +63,15 @@
             <span class="cap-tag" id="paperTag">墨韵 · 宣纸</span>
             <span class="cap-status" id="status" role="status">准备中…</span>
           </div>
+          <div class="stage-actions">
+            <button id="pngBtn" class="act" type="button" title="下载带纸底的 PNG">PNG</button>
+            <button id="svgBtn" class="act" type="button" title="下载矢量 SVG">SVG</button>
+            <button id="videoBtn" class="act" type="button" title="录一段书写视频">视频</button>
+            <span class="act-sep" aria-hidden="true"></span>
+            <button id="copyBtn" class="act" type="button" title="复制透明底图片">复制图片</button>
+            <button id="linkBtn" class="act" type="button" title="复制当前链接">复制链接</button>
+            <p class="act-note">PNG 带纸底，复制为透明底 · 无水印 · 全程本地生成</p>
+          </div>
         </div>
       </div>
     </div>
@@ -84,7 +94,6 @@
       <div class="tabs" id="tabs" role="tablist" aria-label="面板分栏">
         <button type="button" role="tab" data-tab="presets" aria-selected="true" aria-controls="blockPresets">写法</button>
         <button type="button" role="tab" data-tab="knobs" aria-selected="false" aria-controls="blockKnobs">调笔</button>
-        <button type="button" role="tab" data-tab="export" aria-selected="false" aria-controls="blockExport">导出</button>
       </div>
 
       <section class="block" id="blockPresets" data-block="presets">
@@ -130,18 +139,6 @@
 
       </section>
 
-      <section class="block" id="blockExport" data-block="export">
-        <div class="block-head"><span class="idx">04</span><h2>带走</h2></div>
-        <div class="actions">
-          <button id="playBtn" class="btn primary" type="button">再写一遍</button>
-          <div class="exports">
-            <button id="pngBtn" class="btn" type="button">PNG</button>
-            <button id="svgBtn" class="btn" type="button">SVG</button>
-            <button id="videoBtn" class="btn" type="button">视频</button>
-          </div>
-        </div>
-        <p class="hint">PNG 适合名片与邮件签名，SVG 可无限放大，视频用于社交分享。</p>
-      </section>
     </aside>
   </section>
 

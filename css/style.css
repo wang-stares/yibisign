@@ -260,6 +260,42 @@ a { color: inherit; }
 
 .stage-piece { width: 100%; max-width: 840px; }
 
+/* 纸下的操作条：导出贴着作品，不用再翻到栏底 */
+.stage-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+.act {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: .14em;
+  text-indent: .14em;
+  padding: 6px 10px;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: background .18s, border-color .18s, color .18s;
+}
+.act:hover { background: #fffdf8; border-color: var(--line); color: var(--ink); }
+.act:disabled { opacity: .45; cursor: default; }
+.act.is-done { color: var(--verm); border-color: rgba(176, 59, 40, .28); background: rgba(176, 59, 40, .05); }
+.act-sep { width: 1px; height: 12px; margin: 0 6px; background: var(--line); }
+.act-note {
+  margin: 0 0 0 auto;
+  font-size: 10px;
+  letter-spacing: .04em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 .paper {
   position: relative;
   width: 100%;
@@ -770,6 +806,10 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.15); }
     padding: clamp(12px, 3vw, 18px) clamp(18px, 5vw, 40px) 12px;
   }
   .stage-caption { margin-top: 9px; }
+  .stage-actions { margin-top: 8px; padding-top: 8px; gap: 0; }
+  .act { padding: 7px 8px; font-size: 10.5px; letter-spacing: .1em; text-indent: .1em; }
+  .act-sep { margin: 0 4px; }
+  .act-note { flex-basis: 100%; margin: 6px 0 0; font-size: 9.5px; white-space: normal; }
   .block { padding-top: clamp(16px, 4vw, 22px); }
   .panel { padding-top: 0; }
   .stage-mat { padding: 0; }
@@ -779,8 +819,7 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.15); }
 
   /* 窄屏：纸面在上一屏，写法 / 调笔 / 导出 用 Tab 切，不用一路滑 */
   .tabs {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    display: flex;
     position: sticky;
     top: var(--bar-h);
     z-index: 14;
@@ -792,6 +831,7 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.15); }
     border-bottom: 1px solid var(--line);
   }
   .tabs button {
+    flex: 1 1 0;
     appearance: none;
     border: 0;
     background: none;
@@ -870,3 +910,7 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.15); }
   html { scroll-behavior: auto; }
   * { transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* 选区与键盘焦点 */
+::selection { background: rgba(176, 59, 40, .18); color: var(--ink); }
+:focus-visible { outline: 2px solid rgba(176, 59, 40, .55); outline-offset: 2px; border-radius: 2px; }

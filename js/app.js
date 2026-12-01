@@ -2,7 +2,7 @@ import { PRESET_GROUPS, PRESET_MAP, PRESETS, LAYOUTS, LAYOUT_MAP, SWATCH_PATH } 
 import { buildScene, Player } from './engine.js';
 import { ParticleField } from './particles.js';
 import { loadChars } from './hanzi.js';
-import { savePng, saveSvg, recordVideo } from './exporter.js';
+import { savePng, saveSvg, recordVideo, renderCanvas } from './exporter.js';
 import { ORNAMENT_PARTS } from './ornaments.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -541,7 +541,7 @@ function withBusy(label, fn) {
   return async () => {
     if (busy || !scene) return;
     busy = true;
-    const buttons = ['#playBtn', '#pngBtn', '#svgBtn', '#videoBtn'].map($);
+    const buttons = ['#pngBtn', '#svgBtn', '#videoBtn', '#copyBtn'].map($).filter(Boolean);
     buttons.forEach((b) => { b.disabled = true; });
     status(label);
     try {
@@ -605,15 +605,10 @@ function initTabs() {
   sync(panel.dataset.tab || 'presets');
 }
 
-$('#playBtn').addEventListener('click', () => {
-  if (!scene || busy) return;
-  player.play();
-  status(`书写中 · 共 ${scene.strokeCount} 笔`);
-});
-
 $('#replayBtn').addEventListener('click', () => {
   if (!scene || busy) return;
   player.play();
+  status(`书写中 · 共 ${scene.strokeCount} 笔`);
 });
 
 $('#pngBtn').addEventListener('click', withBusy('正在生成 PNG…', async () => {
@@ -634,6 +629,39 @@ $('#videoBtn').addEventListener('click', withBusy('正在录制书写过程…',
   });
   status('视频已保存');
 }));
+
+/* 复制：给按钮一句即时反馈 */
+function flash(btn, text) {
+  if (!btn) return;
+  const old = btn.dataset.label || btn.textContent;
+  btn.dataset.label = old;
+  btn.textContent = text;
+  btn.classList.add('is-done');
+  setTimeout(() => {
+    btn.textContent = old;
+    btn.classList.remove('is-done');
+  }, 1400);
+}
+
+$('#copyBtn').addEventListener('click', withBusy('正在复制…', async () => {
+  if (!navigator.clipboard || !window.ClipboardItem) throw new Error('这个浏览器不支持复制图片，请用 PNG 下载');
+  const canvas = await renderCanvas(scene, { scale: Math.min(2, 1600 / scene.box.w), background: false });
+  const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
+  if (!blob) throw new Error('复制失败，请用 PNG 下载');
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+  status('透明底图片已复制');
+  flash($('#copyBtn'), '已复制');
+}));
+
+$('#linkBtn').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    status('链接已复制，发出去就是这一幅');
+    flash($('#linkBtn'), '已复制');
+  } catch (_) {
+    status('复制失败，可直接从地址栏复制');
+  }
+});
 
 function safe(text) {
   return (text || 'signature').replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 24);
