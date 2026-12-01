@@ -5,8 +5,14 @@
  *      轮廓作为墨的形状，笔骨作为遮罩——笔骨像笔尖一样一点点变长，
  *      墨就沿着真实笔顺长出来。
  * 西文：整段文字一次排版（保留字距与连笔），用一条会移动的软边渐变
- *      遮罩从左往右揭示，节奏按每个字母的宽度分配。
+ *      遮罩从左往右揭示，节奏按每个字母宽度的分配。
  * 两套绘制共用一条时间轴，因此中英混排也是一笔一笔写完的。
+ *
+ * 在「一笔一笔写」之上，预设还能叠加几种真正不同的写法：
+ *   双钩（空心描边）、浮雕（打光）、枯笔（飞白）、光绘（余晖拖尾）、
+ *   星尘 / 泼墨（粒子，由 app.js 与 render.js 各自驱动）、
+ *   水影（倒影）、签格（手绘围框）、结构（辅助线）、
+ *   漫画（集中线 + 套色）、立体（长影）、故障（错位切片）、落款（朱印）。
  */
 import { isCJK, loadChars } from './hanzi.js';
 
@@ -18,6 +24,9 @@ const XLINK = 'http://www.w3.org/1999/xlink';
 const LATIN_SIZE = 1024 * 0.94;
 export const REVEAL_BAND = 150; // 笔骨遮罩的宽度（数据单位）
 const EMPTY_GAP = EM * 0.32;   // 空格宽度
+
+const TRAIL_LAG = 0.34;        // 光绘拖尾落后笔尖的进度
+const MIRROR_DEPTH = 258;      // 倒影在纸面下延伸多深
 
 /* ---------------- 小工具 ---------------- */
 
@@ -173,11 +182,21 @@ function group(text) {
 
 /* ---------------- 场景构建 ---------------- */
 
-export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new Map() }) {
+export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new Map(), seal = false }) {
   // 笔锋只往「粗」加：汉字墨形是字形轮廓本身，减细会让笔画破洞
   const bold = Math.max(0, preset.weight + (weight - 9) * 1.5);
   const items = group(text);
   const font = preset.latinFont;
+  const hollow = preset.mode === 'hollow';
+  const trail = preset.trail > 0;
+  const mirror = preset.mirror > 0;
+  const dry = preset.dry > 0;
+  const frame = preset.frame > 0;
+  const sketch = preset.sketch > 0;
+  const comic = preset.comic > 0;
+  const glitch = preset.glitch > 0;
+  const extrude = preset.extrude || null;
+  const registers = preset.registers || [];
 
   // —— 1. 横向排版 ——
   let cursor = 0;
@@ -208,15 +227,40 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
       bottom = Math.max(bottom, BASELINE + desc);
     }
   }
-  const pad = 68 + Math.max(0, bold);
+  const contentBottom = bottom;
+  if (mirror) bottom = Math.max(bottom, contentBottom + MIRROR_DEPTH);
+
+  // —— 3. 落款朱印：贴在签名右侧、与字底齐平 ——
+  const sealSpec = buildSealSpec(text, seal);
+  const layoutW = totalW + (sealSpec ? sealSpec.size + 46 : 0);
+  if (sealSpec) {
+    sealSpec.cx = totalW + 46 + sealSpec.size / 2;
+    sealSpec.cy = contentBottom - sealSpec.size / 2 - 6;
+    sealSpec.transform = (s) =>
+      `translate(${round(sealSpec.cx)} ${round(sealSpec.cy)}) rotate(-5) scale(${s.toFixed(3)})`;
+  }
+
+  const pad = 68 + Math.max(0, bold) + (frame ? 76 : 0);
   const box = {
     x: -pad,
     y: top - pad,
-    w: totalW + pad * 2,
+    w: layoutW + pad * 2,
     h: bottom - top + pad * 2,
   };
 
-  // —— 3. 画布 ——
+  // —— 3.5 装饰几何：签格 / 结构 / 集中线（屏幕与导出共用同一份路径） ——
+  const frameSpecs = [];
+  if (frame) {
+    const outer = frameCurve(box, 40, 13, 11);
+    const inner = frameCurve(box, 74, 9, 23);
+    frameSpecs.push({ ...outer, width: 9, opacity: 0.85, t0: 0, dur: 0.86 });
+    frameSpecs.push({ ...inner, width: 3.4, opacity: 0.5, t0: 0.24, dur: 0.62 });
+  }
+  const inkBox = { x: -16, y: top - 16, w: layoutW + 32, h: contentBottom - top + 32 };
+  const sketchSpec = sketch ? buildSketch(laid, inkBox) : null;
+  const burstSpec = comic ? buildBurst(box, totalW / 2, (top + contentBottom) / 2, 34) : null;
+
+  // —— 4. 画布 ——
   const svg = el('svg', {
     xmlns: NS,
     viewBox: `${round(box.x)} ${round(box.y)} ${round(box.w)} ${round(box.h)}`,
@@ -244,15 +288,39 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
   });
   defs.appendChild(grad);
 
-  // 墨韵滤镜：毛边 + 辉光
+  // 墨韵滤镜：毛边 + 飞白 + 打光 + 辉光
   defs.appendChild(buildFilter(preset));
 
-  // —— 4. 笔画 ——
-  const inkGroup = el('g', { filter: 'url(#ink-fx)' });
+  if (extrude) defs.appendChild(buildExtrudeFilter(extrude));
+  registers.forEach((r, i) => defs.appendChild(buildRegFilter(`reg-${i}`, r)));
+  if (glitch) defs.appendChild(buildGlitchFilter());
+  if (comic) defs.appendChild(buildDotPattern());
+  if (glitch) defs.appendChild(buildScanPattern());
+
+  if (trail) {
+    const tf = el('filter', {
+      id: 'trail-fx', x: '-20%', y: '-20%', width: '140%', height: '140%',
+      'color-interpolation-filters': 'sRGB',
+    });
+    tf.appendChild(el('feGaussianBlur', { in: 'SourceGraphic', stdDeviation: '7', result: 'tb' }));
+    defs.appendChild(tf);
+  }
+
+  // —— 5. 笔画 ——
+  const trailGroup = trail ? el('g', { filter: 'url(#trail-fx)', opacity: '0.72' }) : null;
+  if (trailGroup) svg.appendChild(trailGroup);
+
+  const inkGroup = el('g', { filter: 'url(#ink-fx)', id: 'ink-layer' });
+  const layerShapes = [];   // 墨层的几何副本，供套色 / 长影 / 故障复用同一批遮罩
+  const sketchFront = sketchSpec ? el('g', { opacity: '0', 'data-overlay': '1' }) : null;
   const strokes = [];
   const latinRuns = [];
   const medians = el('g', {});
   let strokeId = 0;
+  let seq = 0;
+
+  const inkFill = hollow ? 'none' : 'url(#ink-grad)';
+  const inkStroke = hollow ? 'url(#ink-grad)' : 'url(#ink-grad)';
 
   for (const item of laid) {
     if (item.type === 'hanzi' && item.data) {
@@ -290,19 +358,70 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
         mask.appendChild(reveal);
         defs.appendChild(mask);
 
-        inkGroup.appendChild(el('path', {
+        // 光绘：同一条笔骨再做一个「慢半拍」的遮罩，铺一层模糊的余晖
+        let trailReveal = null;
+        if (trail) {
+          const tmask = el('mask', {
+            id: `tm-${strokeId}`,
+            maskUnits: 'userSpaceOnUse',
+            x: round(box.x), y: round(box.y),
+            width: round(box.w), height: round(box.h),
+          });
+          tmask.appendChild(el('rect', {
+            x: round(box.x), y: round(box.y),
+            width: round(box.w), height: round(box.h),
+            fill: '#000',
+          }));
+          trailReveal = useEl(`#${id}`, {
+            fill: 'none',
+            stroke: '#fff',
+            'stroke-width': REVEAL_BAND,
+            'stroke-linecap': 'round',
+            'stroke-linejoin': 'round',
+            'stroke-dasharray': `${math1(len)} ${math1(len)}`,
+            'stroke-dashoffset': math1(len),
+          });
+          tmask.appendChild(trailReveal);
+          defs.appendChild(tmask);
+
+          trailGroup.appendChild(el('path', {
+            d: outline,
+            fill: hollow ? 'none' : 'url(#ink-grad)',
+            stroke: 'url(#ink-grad)',
+            'stroke-width': round(hollow ? 7 : Math.max(0, bold)),
+            'stroke-linejoin': 'round',
+            mask: `url(#tm-${strokeId})`,
+          }));
+        }
+
+        const inkAttrs = {
           d: outline,
-          fill: 'url(#ink-grad)',
-          stroke: 'url(#ink-grad)',
-          'stroke-width': round(Math.max(0, bold)),
+          fill: inkFill,
+          stroke: inkStroke,
+          'stroke-width': round(hollow ? 5 : Math.max(0, bold)),
           'stroke-linejoin': 'round',
           mask: `url(#mk-${strokeId})`,
-        }));
+        };
+        inkGroup.appendChild(el('path', inkAttrs));
+        layerShapes.push({ tag: 'path', attrs: inkAttrs });
+        const nodePair = [];
+        if (sketchFront) {
+          for (const pt of [pts[0], pts[pts.length - 1]]) {
+            const c = el('circle', {
+              cx: round(pt[0]), cy: round(pt[1]), r: '6.5',
+              fill: '#ffffff', stroke: '#5b7ea6', 'stroke-width': '2.6', opacity: '0',
+            });
+            sketchFront.appendChild(c);
+            nodePair.push(c);
+          }
+        }
 
         strokes.push({
+          seq: seq++,
           charIndex: laid.indexOf(item),
           d: outline,
-          len, pts, cum, reveal, dashLen: len,
+          len, pts, cum, reveal, trailReveal, dashLen: len,
+          nodes: nodePair.length ? nodePair : null,
           dur: 0.035 + len * 0.00022,
         });
         strokeId++;
@@ -315,19 +434,21 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
       const size = isHan ? EM * 0.84 : LATIN_SIZE;
       const content = item.text || item.ch;
 
-      const t = el('text', {
+      const tAttrs = {
         x: round(item.x),
         y: BASELINE,
         'font-family': fnt,
         'font-size': round(size),
-        fill: 'url(#ink-grad)',
-        stroke: 'url(#ink-grad)',
-        'stroke-width': round(Math.max(0, bold * 0.7)),
+        fill: inkFill,
+        stroke: inkStroke,
+        'stroke-width': round(hollow ? 5 : Math.max(0, bold * 0.7)),
         'stroke-linejoin': 'round',
         mask: `url(#lm-${latinRuns.length})`,
-      });
+      };
+      const t = el('text', tAttrs);
       t.textContent = content;
       inkGroup.appendChild(t);
+      layerShapes.push({ tag: 'text', attrs: tAttrs, text: content });
 
       const START = 220;
       const gid = `lg-${latinRuns.length}`;
@@ -354,6 +475,48 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
       }));
       defs.appendChild(lmask);
 
+      // 西文的光绘余晖：同一段文字，用一条落后半拍的渐变再揭一次
+      let trailGrad = null;
+      if (trail) {
+        const tgid = `tlg-${latinRuns.length}`;
+        trailGrad = el('linearGradient', {
+          id: tgid,
+          gradientUnits: 'userSpaceOnUse',
+          x1: round(item.x - START), y1: round(box.y),
+          x2: round(item.x - START + 64), y2: round(box.y),
+        });
+        trailGrad.appendChild(el('stop', { offset: '0', 'stop-color': '#fff' }));
+        trailGrad.appendChild(el('stop', { offset: '1', 'stop-color': '#000' }));
+        defs.appendChild(trailGrad);
+
+        const tmask = el('mask', {
+          id: `tlm-${latinRuns.length}`,
+          maskUnits: 'userSpaceOnUse',
+          x: round(box.x), y: round(box.y),
+          width: round(box.w), height: round(box.h),
+        });
+        tmask.appendChild(el('rect', {
+          x: round(item.x - START - 80), y: round(box.y),
+          width: round(item.w + (START + 80) * 2), height: round(box.h),
+          fill: `url(#${tgid})`,
+        }));
+        defs.appendChild(tmask);
+
+        const tt = el('text', {
+          x: round(item.x),
+          y: BASELINE,
+          'font-family': fnt,
+          'font-size': round(size),
+          fill: 'url(#ink-grad)',
+          stroke: 'url(#ink-grad)',
+          'stroke-width': round(Math.max(0, bold * 0.7)),
+          'stroke-linejoin': 'round',
+          mask: `url(#tlm-${latinRuns.length})`,
+        });
+        tt.textContent = content;
+        trailGroup.appendChild(tt);
+      }
+
       // 逐字母节奏：每个字母的时长按字宽分配
       let marks;
       if (isHan) {
@@ -375,6 +538,7 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
       }
 
       latinRuns.push({
+        seq: seq++,
         x: item.x,
         y: BASELINE,
         text: content,
@@ -382,6 +546,7 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
         size,
         width: item.w,
         grad: lgrad,
+        trailGrad,
         start: START,
         marks,
         dur: Math.max(0.3, item.w * 0.00055),
@@ -390,35 +555,187 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
   }
 
   svg.appendChild(defs);
+
+  // 版 · 面：集中线在墨层之下，随开场一起亮起来
+  let burstGroup = null;
+  if (comic && burstSpec) {
+    burstGroup = el('g', { opacity: '0' });
+    for (const d of burstSpec.rays) {
+      burstGroup.appendChild(el('path', { d, fill: '#141210', opacity: '0.17' }));
+    }
+    svg.appendChild(burstGroup);
+  }
+  if (comic) {
+    svg.appendChild(el('rect', {
+      x: round(box.x), y: round(box.y), width: round(box.w), height: round(box.h),
+      fill: 'url(#dots)', opacity: '0.9',
+    }));
+  }
+
+  // 结构：先画辅助线，字压在上面
+  let overlayBack = null;
+  if (sketchSpec) {
+    overlayBack = el('g', { opacity: '0', 'data-overlay': '1' });
+    for (const ln of sketchSpec.lines) {
+      overlayBack.appendChild(el('path', {
+        d: ln.d, fill: 'none', stroke: '#5b7ea6',
+        'stroke-width': String(ln.width),
+        'stroke-opacity': String(ln.opacity),
+        'stroke-dasharray': ln.dash ? ln.dash.join(' ') : 'none',
+        'stroke-linecap': 'round',
+      }));
+    }
+    svg.appendChild(overlayBack);
+  }
+
+  // 立体 / 套色 / 故障：都是同一批几何的偏移副本
+  const makeLayer = (filterId, opacity) => {
+    const g = el('g', { filter: `url(#${filterId})`, opacity: String(opacity) });
+    for (const sh of layerShapes) {
+      const node = el(sh.tag, sh.attrs);
+      if (sh.text) node.textContent = sh.text;
+      g.appendChild(node);
+    }
+    return g;
+  };
+  if (extrude) svg.appendChild(makeLayer('extrude-fx', 1));
+  registers.forEach((r, i) => svg.appendChild(makeLayer(`reg-${i}`, r.opacity)));
+  if (glitch) svg.appendChild(makeLayer('glitch-fx', 0.7));
+
   svg.appendChild(medians);
   svg.appendChild(inkGroup);
 
-  // —— 5. 笔尖 ——
-  const pen = el('g', { opacity: '0' });
-  pen.appendChild(el('circle', { r: '34', fill: preset.accent, opacity: '.14' }));
-  pen.appendChild(el('circle', { r: '15', fill: preset.accent, opacity: '.28' }));
-  pen.appendChild(el('circle', { r: '7', fill: preset.accent }));
+  // 故障：把墨层切几条横带，各自错开——这一下才像信号断掉
+  const glitchBands = [];
+  if (glitch) {
+    const rnd = rng(57);
+    const span = contentBottom - top;
+    for (let i = 0; i < 5; i++) {
+      const bh = 26 + rnd() * 60;
+      const by = top + rnd() * Math.max(1, span - bh);
+      const dx = (rnd() - 0.5) * 2 * 96;
+      glitchBands.push({ y: round(by), h: round(bh), dx: round(dx) });
+    }
+    glitchBands.forEach((b, i) => {
+      const clip = el('clipPath', { id: `band-${i}`, clipPathUnits: 'userSpaceOnUse' });
+      clip.appendChild(el('rect', {
+        x: round(box.x), y: b.y, width: round(box.w), height: b.h,
+      }));
+      defs.appendChild(clip);
+      const g = el('g', { 'clip-path': `url(#band-${i})` });
+      g.appendChild(useEl('#ink-layer', { transform: `translate(${b.dx} 0)` }));
+      svg.appendChild(g);
+    });
+  }
+
+  // 结构：笔画端点画在墨层之上，写到哪一笔就亮哪一笔
+  if (sketchFront) {
+    svg.appendChild(sketchFront);
+    sketchSpec.front = sketchFront;
+  }
+
+  // 签格：两条手绘的框，写完才围上去
+  const frameItems = [];
+  if (frame) {
+    for (const f of frameSpecs) {
+      const node = el('path', {
+        d: f.d,
+        fill: 'none',
+        stroke: 'url(#ink-grad)',
+        'stroke-width': String(f.width),
+        'stroke-opacity': '0',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'stroke-dasharray': `${math1(f.len)} ${math1(f.len)}`,
+        'stroke-dashoffset': math1(f.len),
+        'data-reveal': '1',
+        'data-op': String(f.opacity),
+      });
+      svg.appendChild(node);
+      frameItems.push({ ...f, node, _p: -1 });
+    }
+  }
+
+  // 故障：扫描线压在墨层之上，像对着老显示器
+  if (glitch) {
+    svg.appendChild(el('rect', {
+      x: round(box.x), y: round(box.y), width: round(box.w), height: round(box.h),
+      fill: 'url(#scanlines)', opacity: '0.55',
+    }));
+  }
+
+  // —— 6. 水影：把写完的墨再倒映一次 ——
+  if (mirror) {
+    const mf = el('filter', {
+      id: 'mirror-fx', x: '-10%', y: '-10%', width: '120%', height: '140%',
+      'color-interpolation-filters': 'sRGB',
+    });
+    mf.appendChild(el('feGaussianBlur', { in: 'SourceGraphic', stdDeviation: '6', result: 'mb' }));
+    defs.appendChild(mf);
+
+    const axis = contentBottom;
+    const fade = el('linearGradient', {
+      id: 'mirror-fade', gradientUnits: 'userSpaceOnUse',
+      x1: '0', y1: round(axis), x2: '0', y2: round(axis + MIRROR_DEPTH),
+    });
+    fade.appendChild(el('stop', { offset: '0', 'stop-color': '#fff', 'stop-opacity': '0.62' }));
+    fade.appendChild(el('stop', { offset: '0.45', 'stop-color': '#fff', 'stop-opacity': '0.24' }));
+    fade.appendChild(el('stop', { offset: '1', 'stop-color': '#fff', 'stop-opacity': '0' }));
+    defs.appendChild(fade);
+
+    const mmask = el('mask', {
+      id: 'mirror-mask', maskUnits: 'userSpaceOnUse',
+      x: round(box.x), y: round(axis - 4),
+      width: round(box.w), height: round(MIRROR_DEPTH + 8),
+    });
+    mmask.appendChild(el('rect', {
+      x: round(box.x), y: round(axis - 4),
+      width: round(box.w), height: round(MIRROR_DEPTH + 8),
+      fill: 'url(#mirror-fade)',
+    }));
+    defs.appendChild(mmask);
+
+    const outer = el('g', { mask: 'url(#mirror-mask)', filter: 'url(#mirror-fx)' });
+    const flipped = el('g', { transform: `translate(0 ${round(axis * 2)}) scale(1 -1)` });
+    flipped.appendChild(useEl('#ink-layer', {}));
+    outer.appendChild(flipped);
+    svg.appendChild(outer);
+  }
+
+  // —— 7. 落款朱印 ——
+  let sealGroup = null;
+  let sealAt = Infinity;
+  if (sealSpec) {
+    sealGroup = buildSealNode(sealSpec);
+    svg.appendChild(sealGroup);
+    defs.appendChild(buildSealFilter());
+  }
+
+  // —— 8. 笔尖（跟着字数放大，短名字里不显得虚） ——
+  const penScale = Math.max(1, totalW / 1600);
+  const pen = el('g', { class: 'pen', opacity: '0' });
+  pen.appendChild(el('circle', { r: round(34 * penScale), fill: preset.accent, opacity: '.14' }));
+  pen.appendChild(el('circle', { r: round(15 * penScale), fill: preset.accent, opacity: '.28' }));
+  pen.appendChild(el('circle', { r: round(7 * penScale), fill: preset.accent }));
   svg.appendChild(pen);
 
-  // —— 6. 时间轴 ——
+  // —— 9. 时间轴 ——
   let t = 0;
-  const seq = [];
   for (const item of laid) {
     if (item.type === 'hanzi' && item.data) {
       const mine = strokes.filter((s) => s.charIndex === laid.indexOf(item));
       for (const s of mine) {
         s.t0 = t;
         t += s.dur;
-        seq.push(s);
         t += 0.014;
       }
       t += 0.06;
-    } else if (item.type === 'latin') {
+    } else if (item.type === 'latin' || (item.type === 'hanzi' && !item.data)) {
+      // 缺笔画数据的生僻字也会退化成一段文字，同样要排进时间轴
       const run = latinRuns.find((r) => r.x === item.x);
       if (run) {
         run.t0 = t;
         t += run.dur;
-        seq.push(run);
         t += 0.05;
       }
     } else if (item.type === 'space') {
@@ -426,22 +743,31 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
     }
   }
   const baseDuration = Math.max(t, 0.4);
-  if (speed !== 1 && speed > 0) {
-    const k = 1 / speed;
+  const k = speed > 0 && speed !== 1 ? 1 / speed : 1;
+  if (k !== 1) {
     for (const s of strokes) { s.t0 *= k; s.dur *= k; }
     for (const r of latinRuns) { r.t0 *= k; r.dur *= k; }
   }
-  const duration = speed > 0 ? baseDuration / speed : baseDuration;
+  const writeEnd = baseDuration * k;
+  const frameStart = writeEnd + 0.04;
+  const frameEnd = frame
+    ? frameStart + Math.max(...frameSpecs.map((f) => f.t0 + f.dur))
+    : writeEnd;
+  const tail = Math.max(writeEnd, frameEnd + 0.12);
+  if (sealGroup) sealAt = tail + 0.1;
+  const duration = sealGroup ? sealAt + 0.42 : tail;
 
   /* ---------------- 每帧更新 ---------------- */
 
-  const state = { t: -1 };
+  const state = { t: -1, point: null, index: -1, done: 0 };
 
   function update(time) {
-    if (Math.abs(time - state.t) < 0.0005) return;
+    if (time === state.t) return;
     state.t = time;
 
     let activePoint = null;
+    let activeIndex = -1;
+    let done = 0;
 
     for (const s of strokes) {
       let p;
@@ -454,19 +780,40 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
         if (p >= 1) {
           s.reveal.setAttribute('stroke-dashoffset', '0');
           s.reveal.setAttribute('stroke-width', '720');
+          s.reveal.setAttribute('stroke-opacity', '1');
+          if (s.trailReveal) {
+            s.trailReveal.setAttribute('stroke-dashoffset', '0');
+            s.trailReveal.setAttribute('stroke-width', '720');
+            s.trailReveal.setAttribute('stroke-opacity', '1');
+          }
+          s.done = true;
+          if (s.nodes) for (const n of s.nodes) n.setAttribute('opacity', '0.92');
         } else {
+          if (s.nodes) for (const n of s.nodes) n.setAttribute('opacity', '0');
           s.reveal.setAttribute('stroke-width', String(REVEAL_BAND));
           s.reveal.setAttribute('stroke-dashoffset', String(round(s.dashLen * (1 - p))));
+          // 进度为 0 时圆头线帽会在起点留下一个点，直接关掉
+          s.reveal.setAttribute('stroke-opacity', p > 0 ? '1' : '0');
+          if (s.trailReveal) {
+            s.trailReveal.setAttribute('stroke-opacity', p > 0 ? '1' : '0');
+            s.trailReveal.setAttribute('stroke-width', String(REVEAL_BAND));
+            // 拖尾慢半拍：先把进度往回压一段，收尾时追平
+            const tp = Math.max(0, (p - TRAIL_LAG) / (1 - TRAIL_LAG));
+            s.trailReveal.setAttribute('stroke-dashoffset', String(round(s.dashLen * (1 - tp))));
+          }
         }
       }
+      if (p >= 1) done++;
       if (p > 0 && p < 1) {
         const pt = pointAt(s.pts, s.cum, s.len, p);
         activePoint = pt;
+        activeIndex = s.seq;
       }
     }
 
     for (const r of latinRuns) {
-      const total = r.marks.length || 1;
+      const total = r.marks.length;
+      if (!total) continue;              // 没有可量宽度的字形时跳过，别让时间轴炸掉
       let p;
       if (time >= r.t0 + r.dur) p = 1;
       else if (time <= r.t0) p = 0;
@@ -489,17 +836,78 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
         r._p = p;
         r.grad.setAttribute('x1', String(round(head - 46)));
         r.grad.setAttribute('x2', String(round(head + 18)));
+        if (r.trailGrad) {
+          const back = r.start * 0.9 + 26;
+          r.trailGrad.setAttribute('x1', String(round(head - back - 46)));
+          r.trailGrad.setAttribute('x2', String(round(head - back + 18)));
+        }
       }
+      if (p >= 1) done++;
       if (p > 0 && p < 1) {
         activePoint = [head, BASELINE - LATIN_SIZE * (0.3 + 0.08 * Math.sin(p * Math.PI))];
+        activeIndex = r.seq;
       }
     }
 
-    if (activePoint && time < duration) {
+    state.point = activePoint;
+    state.index = activeIndex;
+    state.done = done;
+
+    // 结构：辅助线与端点随书写浮出来
+    if (overlayBack) {
+      const o = Math.min(1, Math.max(0, time / Math.max(0.3, writeEnd * 0.28)));
+      if (o !== overlayBack._o) {
+        overlayBack._o = o;
+        overlayBack.setAttribute('opacity', String(round(o)));
+        if (sketchSpec.front) sketchSpec.front.setAttribute('opacity', String(round(o)));
+      }
+    }
+
+    // 漫画：开场集中线先亮起来
+    if (burstGroup) {
+      const o = Math.min(1, Math.max(0, time / 0.45));
+      if (o !== burstGroup._o) {
+        burstGroup._o = o;
+        burstGroup.setAttribute('opacity', String(round(o)));
+      }
+    }
+
+    // 签格：写完再把名字围起来，一笔绕完
+    for (const f of frameItems) {
+      const p = Math.min(1, Math.max(0, (time - (frameStart + f.t0)) / f.dur));
+      if (p !== f._p) {
+        f._p = p;
+        f.node.setAttribute('stroke-opacity', String(round(p <= 0 ? 0 : f.opacity * Math.min(1, p * 6))));
+        f.node.setAttribute('stroke-dashoffset', String(round(f.len * (1 - ease(p)))));
+      }
+    }
+
+    if (activePoint && time < writeEnd) {
       pen.setAttribute('opacity', '1');
       pen.setAttribute('transform', `translate(${round(activePoint[0])} ${round(activePoint[1])})`);
     } else {
       pen.setAttribute('opacity', '0');
+    }
+
+    // 落款：写完才盖下来，带一点按下去的弹
+    if (sealGroup) {
+      if (time < sealAt) {
+        // 回放时要把印收回抽屉里，等写完再盖
+        if (sealGroup._p !== 0) {
+          sealGroup._p = 0;
+          sealGroup.setAttribute('opacity', '0');
+          sealGroup.setAttribute('transform', sealSpec.transform(0));
+        }
+      } else {
+        const p = Math.min(1, (time - sealAt) / 0.34);
+        if (p !== sealGroup._p) {
+          sealGroup._p = p;
+          const e = 1 - Math.pow(1 - p, 3);
+          const s = 1.16 - 0.16 * e - Math.sin(p * Math.PI) * 0.035;
+          sealGroup.setAttribute('opacity', String(Math.min(1, p * 4)));
+          sealGroup.setAttribute('transform', sealSpec.transform(s));
+        }
+      }
     }
   }
 
@@ -512,6 +920,7 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
     svg,
     box,
     duration,
+    writeEnd,
     update,
     finish,
     pen,
@@ -519,22 +928,40 @@ export function buildScene({ text, preset, weight = 0, speed = 1, charMap = new 
     text,
     bold,
     strokeCount: strokes.length,
+    state,
+    seal: sealSpec,
     // 给 Canvas 渲染器（视频导出）用的同一份几何
     model: {
-      box, preset, bold, duration, baseline: BASELINE,
-      strokes, runs: latinRuns,
+      box, preset, bold, duration, writeEnd, baseline: BASELINE,
+      strokes, runs: latinRuns, seal: sealSpec, hollow, trail, mirror,
+      mirrorAxis: contentBottom, sealAt, penScale,
+      dry, glitch,
+      frame: { start: frameStart, items: frameItems.map((f) => ({
+        d: f.d, len: f.len, t0: f.t0, dur: f.dur, width: f.width, opacity: f.opacity,
+      })) },
+      sketch: sketchSpec && {
+        lines: sketchSpec.lines,
+        fade: Math.max(0.3, writeEnd * 0.28),
+      },
+      burst: burstSpec && { rays: burstSpec.rays },
+      registers,
+      extrude,
+      glitchBands,
     },
   };
 }
 
 const math1 = (n) => (Math.round(n * 10) / 10).toString();
 
+/* ---------------- 滤镜 ---------------- */
+
 function buildFilter(preset) {
   const f = el('filter', {
     id: 'ink-fx',
-    x: '-20%', y: '-20%', width: '140%', height: '140%',
+    x: '-25%', y: '-25%', width: '150%', height: '150%',
     'color-interpolation-filters': 'sRGB',
   });
+
   if (preset.rough > 0.01) {
     f.appendChild(el('feTurbulence', {
       type: 'fractalNoise',
@@ -555,30 +982,348 @@ function buildFilter(preset) {
     f.appendChild(el('feOffset', { in: 'SourceGraphic', dx: '0', dy: '0', result: 'ink' }));
   }
 
+  // 枯笔：一笔拉长的噪声把墨吃掉一部分，纸上留下飞白
+  let lit = 'ink';
+  if (preset.dry > 0) {
+    f.appendChild(el('feTurbulence', {
+      type: 'fractalNoise',
+      baseFrequency: '0.0065 0.072',
+      numOctaves: '4',
+      seed: '41',
+      result: 'dryN',
+    }));
+    f.appendChild(el('feColorMatrix', {
+      in: 'dryN',
+      type: 'matrix',
+      values: '0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 3.4 -1.12',
+      result: 'dryA',
+    }));
+    f.appendChild(el('feComposite', {
+      in: 'ink', in2: 'dryA', operator: 'in', result: 'dry',
+    }));
+    lit = 'dry';
+  }
+
+  // 浮雕 / 金属：用 specular lighting 给墨面打一盏斜光，
+  // 亮面留在左上、暗面沉在右下，字就有了厚度。
+  if (preset.bevel > 0 || preset.specular > 0) {
+    const isBevel = preset.bevel > 0;
+    f.appendChild(el('feGaussianBlur', {
+      in: 'ink', stdDeviation: isBevel ? '10' : '5', result: 'bump',
+    }));
+    const spec = el('feSpecularLighting', {
+      in: 'bump',
+      surfaceScale: isBevel ? '9' : '4.5',
+      specularConstant: isBevel ? '1.15' : '0.95',
+      specularExponent: isBevel ? '13' : '38',
+      'lighting-color': '#ffffff',
+      result: 'spec',
+    });
+    spec.appendChild(el('feDistantLight', {
+      azimuth: '236', elevation: isBevel ? '44' : '58',
+    }));
+    f.appendChild(spec);
+    f.appendChild(el('feComposite', { in: 'spec', in2: 'ink', operator: 'in', result: 'specIn' }));
+    f.appendChild(el('feComposite', {
+      in: 'ink', in2: 'specIn', operator: 'arithmetic',
+      k1: '0', k2: '1', k3: isBevel ? '0.8' : '0.6', k4: '0',
+      result: 'lit',
+    }));
+    lit = 'lit';
+    if (isBevel) {
+      f.appendChild(el('feDropShadow', {
+        in: 'lit', dx: '1', dy: '8', stdDeviation: '9',
+        'flood-color': '#4a4234', 'flood-opacity': '0.5', result: 'lit',
+      }));
+    }
+  }
+
   if (preset.glow > 0.01) {
     f.appendChild(el('feGaussianBlur', {
-      in: 'ink', stdDeviation: String(round(preset.glow * 7)), result: 'glow1',
+      in: lit, stdDeviation: String(round(preset.glow * 7)), result: 'glow1',
     }));
     f.appendChild(el('feGaussianBlur', {
-      in: 'ink', stdDeviation: String(round(preset.glow * 22)), result: 'glow2',
+      in: lit, stdDeviation: String(round(preset.glow * 22)), result: 'glow2',
     }));
     const merge = el('feMerge', {});
     merge.appendChild(el('feMergeNode', { in: 'glow2' }));
     merge.appendChild(el('feMergeNode', { in: 'glow1' }));
     merge.appendChild(el('feMergeNode', { in: 'glow1' }));
-    merge.appendChild(el('feMergeNode', { in: 'ink' }));
+    merge.appendChild(el('feMergeNode', { in: lit }));
     f.appendChild(merge);
   }
   return f;
 }
 
+/* ---------------- 落款 ---------------- */
+
+/**
+ * 朱印：竖排姓名，红底取自纸色（阴文），边缘带一点盖印的毛糙。
+ */
+function buildSealSpec(text, enabled) {
+  if (!enabled) return null;
+  const glyphs = [...text].filter((ch) => isCJK(ch)).slice(0, 4);
+  if (!glyphs.length) return null;
+  return { glyphs, size: glyphs.length >= 3 ? 400 : 360, cx: 0, cy: 0 };
+}
+
+function buildSealNode(spec) {
+  const paperColor = '#f7f0e1';
+  const { glyphs, size } = spec;
+  // 画布坐标：内容右侧留 46 的间隙，底部贴着字的下沿
+  const cx = spec.cx;
+  const cy = spec.cy;
+  const half = size / 2;
+  const g = el('g', { opacity: '0', filter: 'url(#seal-fx)' });
+
+  g.appendChild(el('rect', {
+    x: round(-half), y: round(-half),
+    width: round(size), height: round(size),
+    rx: round(size * 0.08),
+    fill: '#b03b28',
+  }));
+  g.appendChild(el('rect', {
+    x: round(-half + size * 0.07), y: round(-half + size * 0.07),
+    width: round(size - size * 0.14), height: round(size - size * 0.14),
+    rx: round(size * 0.04),
+    fill: 'none',
+    stroke: paperColor,
+    'stroke-width': round(size * 0.016),
+    'stroke-opacity': '0.55',
+  }));
+
+  const n = glyphs.length;
+  const band = size * 0.74;
+  const step = band / n;
+  const fsize = Math.min(size * 0.4, step * 0.92);
+  glyphs.forEach((ch, i) => {
+    const t = el('text', {
+      x: '0',
+      y: round(-half + (i + 0.5) * step + (size - band) / 2),
+      'text-anchor': 'middle',
+      'dominant-baseline': 'central',
+      'font-family': '"Noto Serif SC", "Songti SC", serif',
+      'font-size': round(fsize),
+      'font-weight': '600',
+      fill: paperColor,
+      'fill-opacity': '0.92',
+    });
+    t.textContent = ch;
+    g.appendChild(t);
+  });
+  return g;
+}
+
+function buildSealFilter() {
+  const f = el('filter', {
+    id: 'seal-fx', x: '-15%', y: '-15%', width: '130%', height: '130%',
+    'color-interpolation-filters': 'sRGB',
+  });
+  f.appendChild(el('feTurbulence', {
+    type: 'fractalNoise', baseFrequency: '0.09', numOctaves: '2', seed: '9', result: 'sn',
+  }));
+  f.appendChild(el('feDisplacementMap', {
+    in: 'SourceGraphic', in2: 'sn', scale: '2.6',
+    xChannelSelector: 'R', yChannelSelector: 'G', result: 'seal',
+  }));
+  return f;
+}
+
+
+/* ---------------- 版式装饰几何 ---------------- */
+
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hex2rgb(hex) {
+  const h = hex.replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
+    .map((v) => Math.round(v * 1000) / 1000);
+}
+
+/** 手绘感的矩形：四边走一圈，每个点带一点抖动 */
+function frameCurve(box, inset, wob, seed) {
+  const rnd = rng(seed);
+  const x0 = box.x + inset;
+  const y0 = box.y + inset;
+  const x1 = box.x + box.w - inset;
+  const y1 = box.y + box.h - inset;
+  const w = x1 - x0;
+  const h = y1 - y0;
+  const N = 4;
+  const pts = [];
+  const add = (x, y) => pts.push([x + (rnd() - 0.5) * wob, y + (rnd() - 0.5) * wob]);
+  for (let i = 0; i <= N; i++) add(x0 + (w * i) / N, y0);
+  for (let i = 1; i <= N; i++) add(x1, y0 + (h * i) / N);
+  for (let i = 1; i <= N; i++) add(x1 - (w * i) / N, y1);
+  for (let i = 1; i <= N; i++) add(x0, y1 - (h * i) / N);
+  add(x0, y0);
+  const pl = polyline(pts);
+  return { d: pl.d, len: pl.len };
+}
+
+/** 结构：外框、中轴、每个字的田字格 */
+function buildSketch(laid, inkBox) {
+  const lines = [];
+  const x0 = inkBox.x;
+  const y0 = inkBox.y;
+  const x1 = inkBox.x + inkBox.w;
+  const y1 = inkBox.y + inkBox.h;
+  lines.push({
+    d: `M ${round(x0)} ${round(y0)} L ${round(x1)} ${round(y0)} L ${round(x1)} ${round(y1)} L ${round(x0)} ${round(y1)} Z`,
+    width: 2, opacity: 0.6, dash: [24, 14],
+  });
+  const cx = x0 + inkBox.w / 2;
+  lines.push({
+    d: `M ${round(cx)} ${round(y0 - 26)} L ${round(cx)} ${round(y1 + 26)}`,
+    width: 1.3, opacity: 0.42, dash: [28, 12, 5, 12],
+  });
+
+  const s = EM * 0.94;
+  for (const item of laid) {
+    if (item.type !== 'hanzi' || !item.data) continue;
+    const gx = item.x + (EM - s) / 2;
+    const gy = -20;
+    lines.push({
+      d: `M ${round(gx)} ${round(gy)} L ${round(gx + s)} ${round(gy)} L ${round(gx + s)} ${round(gy + s)} L ${round(gx)} ${round(gy + s)} Z`,
+      width: 1.1, opacity: 0.32, dash: [10, 9],
+    });
+    lines.push({
+      d: `M ${round(gx + s / 2)} ${round(gy)} L ${round(gx + s / 2)} ${round(gy + s)}`,
+      width: 1, opacity: 0.2, dash: [8, 10],
+    });
+    lines.push({
+      d: `M ${round(gx)} ${round(gy + s / 2)} L ${round(gx + s)} ${round(gy + s / 2)}`,
+      width: 1, opacity: 0.2, dash: [8, 10],
+    });
+  }
+  return { lines, nodes: [] };
+}
+
+/** 漫画的集中线：从字心向外甩出的长三角形 */
+function buildBurst(box, cx, cy, count) {
+  const rnd = rng(31);
+  const R = Math.hypot(box.w, box.h) * 0.66;
+  const inner = Math.min(box.w, 1600) * 0.1;
+  const rays = [];
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 + rnd() * 0.06;
+    const half = 0.005 + rnd() * 0.017;
+    const r = R * (0.5 + rnd() * 0.75);
+    const ix = cx + Math.cos(a) * inner;
+    const iy = cy + Math.sin(a) * inner * 0.7;
+    const x1 = cx + Math.cos(a - half) * r;
+    const y1 = cy + Math.sin(a - half) * r;
+    const x2 = cx + Math.cos(a + half) * r;
+    const y2 = cy + Math.sin(a + half) * r;
+    rays.push(`M ${round(ix)} ${round(iy)} L ${round(x1)} ${round(y1)} L ${round(x2)} ${round(y2)} Z`);
+  }
+  return { rays };
+}
+
+/* ---------------- 复制层用的滤镜 ---------------- */
+
+function buildExtrudeFilter({ steps = 10, size = 5, color = '#9aa9bd' } = {}) {
+  const f = el('filter', {
+    id: 'extrude-fx', x: '-30%', y: '-30%', width: '170%', height: '180%',
+    'color-interpolation-filters': 'sRGB',
+  });
+  const [r, g, b] = hex2rgb(color);
+  f.appendChild(el('feColorMatrix', {
+    in: 'SourceGraphic',
+    type: 'matrix',
+    result: 'tint',
+    values: `0 0 0 0 ${r} 0 0 0 0 ${g} 0 0 0 0 ${b} 0 0 0 1 0`,
+  }));
+  const merge = el('feMerge', {});
+  for (let i = steps; i >= 1; i--) {
+    f.appendChild(el('feOffset', {
+      in: 'tint', dx: String(round(i * size)), dy: String(round(i * size)), result: `o${i}`,
+    }));
+    merge.appendChild(el('feMergeNode', { in: `o${i}` }));
+  }
+  merge.appendChild(el('feMergeNode', { in: 'tint' }));
+  f.appendChild(merge);
+  return f;
+}
+
+/** 套色错位：把墨层整块染成一种颜色再挪开一点 */
+function buildRegFilter(id, reg) {
+  const f = el('filter', {
+    id, x: '-20%', y: '-20%', width: '140%', height: '140%',
+    'color-interpolation-filters': 'sRGB',
+  });
+  const [r, g, b] = hex2rgb(reg.color);
+  f.appendChild(el('feColorMatrix', {
+    in: 'SourceGraphic',
+    type: 'matrix',
+    result: 'tint',
+    values: `0 0 0 0 ${r} 0 0 0 0 ${g} 0 0 0 0 ${b} 0 0 0 1 0`,
+  }));
+  f.appendChild(el('feOffset', { in: 'tint', dx: String(reg.dx), dy: String(reg.dy) }));
+  return f;
+}
+
+/** 故障：只沿横向错位，噪声在纵向变化得足够快才切得出横条 */
+function buildGlitchFilter() {
+  const f = el('filter', {
+    id: 'glitch-fx', x: '-20%', y: '-20%', width: '140%', height: '140%',
+    'color-interpolation-filters': 'sRGB',
+  });
+  f.appendChild(el('feTurbulence', {
+    type: 'fractalNoise', baseFrequency: '0.006 0.34', numOctaves: '2', seed: '7', result: 'gn',
+  }));
+  f.appendChild(el('feColorMatrix', {
+    in: 'gn',
+    type: 'matrix',
+    values: '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0',
+    result: 'gnx',
+  }));
+  f.appendChild(el('feDisplacementMap', {
+    in: 'SourceGraphic', in2: 'gnx', scale: '46',
+    xChannelSelector: 'R', yChannelSelector: 'G',
+  }));
+  return f;
+}
+
+function buildDotPattern() {
+  const pat = el('pattern', {
+    id: 'dots', width: '24', height: '24', patternUnits: 'userSpaceOnUse',
+  });
+  pat.appendChild(el('circle', {
+    cx: '12', cy: '12', r: '4.6', fill: '#141210', 'fill-opacity': '0.17',
+  }));
+  return pat;
+}
+
+function buildScanPattern() {
+  const pat = el('pattern', {
+    id: 'scanlines', width: '6', height: '7', patternUnits: 'userSpaceOnUse',
+  });
+  pat.appendChild(el('rect', {
+    x: '0', y: '0', width: '6', height: '1.8', fill: '#000000', 'fill-opacity': '0.6',
+  }));
+  return pat;
+}
+
 /* ---------------- 播放器 ---------------- */
 
+
 export class Player {
-  constructor(scene, { onProgress, onEnd } = {}) {
+  constructor(scene, { onProgress, onEnd, onFrame } = {}) {
     this.scene = scene;
     this.onProgress = onProgress;
     this.onEnd = onEnd;
+    this.onFrame = onFrame;
     this.playing = false;
     this.raf = 0;
     this.start = 0;
@@ -595,6 +1340,7 @@ export class Player {
       if (!this.playing) return;
       const t = (now - this.start) / 1000;
       scene.update(Math.min(t, scene.duration + 0.2));
+      if (this.onFrame) this.onFrame(Math.min(t, scene.duration + 0.2));
       if (this.onProgress) this.onProgress(Math.min(1, t / scene.duration));
       if (t >= scene.duration + 0.18) {
         this.playing = false;

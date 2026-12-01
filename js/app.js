@@ -1,9 +1,11 @@
-import { PRESETS, PRESET_MAP, SWATCH_PATH } from './presets.js';
+import { PRESET_GROUPS, PRESET_MAP, PRESETS, SWATCH_PATH } from './presets.js';
 import { buildScene, Player } from './engine.js';
+import { ParticleField } from './particles.js';
 import { loadChars } from './hanzi.js';
 import { savePng, saveSvg, recordVideo } from './exporter.js';
 
 const $ = (sel) => document.querySelector(sel);
+const NS = 'http://www.w3.org/2000/svg';
 
 const MAX_LEN = 12;
 const DEFAULT_TEXT = '陈砚清';
@@ -13,6 +15,7 @@ const state = {
   presetId: 'ink',
   speed: 1,
   weight: 9,
+  seal: true,
 };
 
 let scene = null;
@@ -29,6 +32,7 @@ function readHash() {
     if (params.get('s') && PRESET_MAP[params.get('s')]) state.presetId = params.get('s');
     if (params.get('v')) state.speed = clamp(parseFloat(params.get('v')) || 1, 0.5, 2.2);
     if (params.get('w')) state.weight = clamp(parseInt(params.get('w'), 10) || 9, 0, 26);
+    if (params.get('st') === '0') state.seal = false;
   } catch (_) { /* 忽略非法参数 */ }
 }
 
@@ -38,6 +42,7 @@ function writeHash() {
   params.set('s', state.presetId);
   if (state.speed !== 1) params.set('v', String(state.speed));
   if (state.weight !== 9) params.set('w', String(state.weight));
+  if (!state.seal) params.set('st', '0');
   history.replaceState(null, '', '#' + params.toString());
 }
 
@@ -50,40 +55,120 @@ function status(msg) {
 
 /* ---------------- 预设面板 ---------------- */
 
+/** 卡片里那条小样，要能一眼看出这种写法跟别的不一样 */
+function swatchVariant(p) {
+  if (p.mode === 'hollow') return 'hollow';
+  if (p.particles > 0) return 'dots';
+  if (p.splash > 0) return 'splash';
+  if (p.mirror > 0) return 'mirror';
+  if (p.bevel > 0) return 'bevel';
+  if (p.dry > 0) return 'dry';
+  if (p.frame > 0) return 'frame';
+  if (p.sketch > 0) return 'sketch';
+  if (p.comic > 0) return 'comic';
+  if (p.extrude) return 'extrude';
+  if (p.glitch > 0) return 'glitch';
+  return 'solid';
+}
+
+function swatchSvg(p) {
+  const stops = p.stops
+    .map((c, i) => `<stop offset="${(i / Math.max(1, p.stops.length - 1)).toFixed(3)}" stop-color="${c}"/>`)
+    .join('');
+  const v = swatchVariant(p);
+  const base = `fill="none" stroke="url(#sg-${p.id})" stroke-linecap="round" stroke-linejoin="round"`;
+
+  let body = v === 'dry'
+    ? `<path d="${SWATCH_PATH}" fill="none" stroke="url(#sg-${p.id})" stroke-width="3"
+         stroke-linecap="butt" stroke-linejoin="round" stroke-dasharray="3.4 2.1"/>`
+    : `<path d="${SWATCH_PATH}" ${base} stroke-width="${v === 'hollow' ? '1.2' : '2.8'}"
+      ${v === 'dots' ? 'stroke-dasharray="0.6 3.6"' : ''}/>`;
+
+  if (v === 'frame') {
+    body += `
+      <rect x="3.5" y="3" width="41" height="26" fill="none" stroke="url(#sg-${p.id})" stroke-width="1.1" opacity=".85"/>
+      <rect x="6" y="5.5" width="36" height="21" fill="none" stroke="url(#sg-${p.id})" stroke-width=".5" opacity=".45"/>`;
+  } else if (v === 'sketch') {
+    body += `
+      <rect x="4" y="3.5" width="40" height="25" fill="none" stroke="#5b7ea6" stroke-width=".6" stroke-dasharray="2.4 1.6" opacity=".75"/>
+      <path d="M24 2 L24 30 M4 16 L44 16" stroke="#5b7ea6" stroke-width=".45" stroke-dasharray="1.6 1.6" opacity=".55"/>
+      <circle cx="8.5" cy="25" r=".9" fill="#fff" stroke="#5b7ea6" stroke-width=".5"/>
+      <circle cx="39" cy="9.5" r=".9" fill="#fff" stroke="#5b7ea6" stroke-width=".5"/>`;
+  } else if (v === 'comic') {
+    body = `
+      <path d="${SWATCH_PATH}" fill="none" stroke="#e04a34" stroke-width="2.8" stroke-linecap="round"
+        stroke-linejoin="round" opacity=".5" transform="translate(1.5 -1.2)"/>
+      <path d="${SWATCH_PATH}" fill="none" stroke="#2f9fc0" stroke-width="2.8" stroke-linecap="round"
+        stroke-linejoin="round" opacity=".4" transform="translate(-1.3 1.4)"/>
+      <path d="${SWATCH_PATH}" fill="none" stroke="#141210" stroke-width="2.8" stroke-linecap="round"
+        stroke-linejoin="round"/>`;
+  } else if (v === 'extrude') {
+    body = `
+      <path d="${SWATCH_PATH}" fill="none" stroke="#93a7c2" stroke-width="2.8" stroke-linecap="round"
+        stroke-linejoin="round" transform="translate(3.4 2.6)"/>
+      <path d="${SWATCH_PATH}" fill="none" stroke="#93a7c2" stroke-width="2.8" stroke-linecap="round"
+        stroke-linejoin="round" transform="translate(1.9 1.5)"/>
+      <path d="${SWATCH_PATH}" ${base} stroke-width="2.8"/>`;
+  } else if (v === 'glitch') {
+    body += `
+      <path d="${SWATCH_PATH}" ${base} stroke-width="1.4" opacity=".55" transform="translate(-2.2 0)"/>
+      <path d="${SWATCH_PATH}" ${base} stroke-width="1.4" opacity=".45" transform="translate(2.4 0)"/>
+      <rect x="4" y="12" width="40" height="3" fill="url(#sg-${p.id})" opacity=".55"/>
+      <rect x="9" y="21" width="34" height="2.4" fill="url(#sg-${p.id})" opacity=".4"/>`;
+  } else if (v === 'splash') {
+    body += `
+      <circle cx="41.5" cy="12.5" r="1.6" fill="url(#sg-${p.id})" opacity=".9"/>
+      <circle cx="44.5" cy="17.5" r="1" fill="url(#sg-${p.id})" opacity=".75"/>
+      <circle cx="38" cy="8.6" r=".9" fill="url(#sg-${p.id})" opacity=".65"/>`;
+  } else if (v === 'mirror') {
+    body += `<g transform="translate(0 58) scale(1 -1)" opacity=".3">
+      <path d="${SWATCH_PATH}" ${base} stroke-width="2.8"/></g>`;
+  } else if (v === 'bevel') {
+    body += `<path d="${SWATCH_PATH}" ${base} stroke-width="5.4" opacity=".2" transform="translate(1 1.6)"/>`;
+  } else if (v === 'comic') {
+    body += `<rect x="3" y="2.5" width="42" height="27" fill="url(#dots-${p.id})" opacity=".5"/>`;
+  }
+
+  const extra = v === 'comic'
+    ? `<pattern id="dots-${p.id}" width="3.4" height="3.4" patternUnits="userSpaceOnUse">
+         <circle cx="1.7" cy="1.7" r=".62" fill="#141210" fill-opacity=".34"/></pattern>`
+    : '';
+
+  return `<svg viewBox="0 0 48 32" aria-hidden="true" preserveAspectRatio="xMidYMid meet">
+      <defs><linearGradient id="sg-${p.id}" x1="0" y1="0" x2="1" y2="1">${stops}</linearGradient>${extra}</defs>
+      ${body}
+    </svg>`;
+}
+
 function renderPresets() {
   const host = $('#presets');
   host.innerHTML = '';
-  for (const p of PRESETS) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'preset';
-    btn.dataset.id = p.id;
-    btn.setAttribute('aria-pressed', String(p.id === state.presetId));
-    btn.title = `${p.name} · ${p.tag}`;
+  for (const group of PRESET_GROUPS) {
+    const label = document.createElement('p');
+    label.className = 'preset-group';
+    label.textContent = group.name;
+    host.appendChild(label);
 
-    const stops = p.stops
-      .map((c, i) => `<stop offset="${(i / Math.max(1, p.stops.length - 1)).toFixed(3)}" stop-color="${c}"/>`)
-      .join('');
-
-    btn.innerHTML = `
-      <span class="swatch" style="background:${p.bg}">
-        <svg viewBox="0 0 48 32" aria-hidden="true" preserveAspectRatio="xMidYMid meet">
-          <defs><linearGradient id="sg-${p.id}" x1="0" y1="0" x2="1" y2="1">${stops}</linearGradient></defs>
-          <path d="${SWATCH_PATH}" fill="none" stroke="url(#sg-${p.id})" stroke-width="2.8"
-                stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </span>
-      <span class="pname">${p.name}</span>`;
-
-    btn.addEventListener('click', () => {
-      if (state.presetId === p.id) return;
-      state.presetId = p.id;
-      host.querySelectorAll('.preset').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === p.id)));
-      syncPaper(p);
-      writeHash();
-      build();
-    });
-    host.appendChild(btn);
+    for (const p of group.items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'preset';
+      btn.dataset.id = p.id;
+      btn.setAttribute('aria-pressed', String(p.id === state.presetId));
+      btn.title = `${p.name} · ${p.tag}`;
+      btn.innerHTML = `
+        <span class="swatch" style="background:${p.bg}">${swatchSvg(p)}</span>
+        <span class="pname">${p.name}</span>`;
+      btn.addEventListener('click', () => {
+        if (state.presetId === p.id) return;
+        state.presetId = p.id;
+        host.querySelectorAll('.preset').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === p.id)));
+        syncPaper(p);
+        writeHash();
+        build();
+      });
+      host.appendChild(btn);
+    }
   }
 }
 
@@ -98,6 +183,94 @@ function syncPaper(preset) {
   }
   $('#paperTag').textContent = `${preset.name} · ${preset.tag}`;
 }
+
+/* ---------------- 粒子层（星尘 / 泼墨） ---------------- */
+
+function createFxLayer() {
+  let host = null;
+  let pool = [];
+  let field = new ParticleField();
+  let lastT = -1;
+  let lastIndex = -1;
+  let k = 1;
+
+  function attach(svg, sc) {
+    host = null;
+    pool = [];
+    field = new ParticleField();
+    lastT = -1;
+    lastIndex = -1;
+    k = Math.max(1, sc.box.w / 2400);
+    const p = sc.preset;
+    if (!(p.particles > 0 || p.splash > 0)) return;
+    host = document.createElementNS(NS, 'g');
+    host.setAttribute('class', 'fx-layer');
+    if (sc.pen && sc.pen.parentNode === svg) svg.insertBefore(host, sc.pen);
+    else svg.appendChild(host);
+  }
+
+  function paint() {
+    const items = field.items;
+    while (pool.length < items.length) {
+      const c = document.createElementNS(NS, 'circle');
+      host.appendChild(c);
+      pool.push(c);
+    }
+    for (let i = 0; i < pool.length; i++) {
+      const c = pool[i];
+      const it = items[i];
+      if (!it) {
+        if (c.getAttribute('opacity') !== '0') c.setAttribute('opacity', '0');
+        continue;
+      }
+      c.setAttribute('cx', it.x.toFixed(1));
+      c.setAttribute('cy', it.y.toFixed(1));
+      c.setAttribute('r', ParticleField.radius(it).toFixed(2));
+      c.setAttribute('fill', it.color);
+      c.setAttribute('opacity', ParticleField.alpha(it).toFixed(3));
+    }
+  }
+
+  function tick(sc, t) {
+    if (!host) return;
+    const p = sc.preset;
+    const pt = sc.state.point;
+    const idx = sc.state.index;
+    const dt = lastT < 0 ? 0 : Math.min(0.05, Math.max(0, t - lastT));
+    if (lastT < 0 || t < lastT) field.clear();
+
+    if (idx !== lastIndex) {
+      // 落笔 / 换笔：一大簇墨点甩出去
+      if (p.splash > 0 && pt) field.splat(pt[0], pt[1], 6, { colors: p.stops, size: [10 * k, 24 * k] });
+      lastIndex = idx;
+    }
+    if (p.splash > 0 && pt) {
+      // 行笔途中不断有细墨点被带出来
+      field.splat(pt[0], pt[1], 1, {
+        colors: p.stops, size: [4 * k, 11 * k], life: [0.55, 1.0], speed: [30 * k, 140 * k], hold: 1.5,
+      });
+    }
+    if (p.particles > 0 && pt) field.dust(pt[0], pt[1], 3, {
+        colors: p.stops, size: [6 * k, 16 * k],
+        spread: 20 * k, speed: [40 * k, 170 * k], life: [1.0, 2.0],
+      });
+
+    field.step(dt);
+    lastT = t;
+    paint();
+  }
+
+  function clear() {
+    field.clear();
+    for (const c of pool) c.setAttribute('opacity', '0');
+    lastT = -1;
+    lastIndex = -1;
+  }
+
+  return { attach, tick, clear };
+}
+
+const fx = createFxLayer();
 
 /* ---------------- 构建与播放 ---------------- */
 
@@ -126,7 +299,9 @@ async function build({ autoplay = true } = {}) {
 
   let next;
   try {
-    next = buildScene({ text, preset, weight: state.weight, speed: state.speed, charMap });
+    next = buildScene({
+      text, preset, weight: state.weight, speed: state.speed, charMap, seal: state.seal,
+    });
   } catch (err) {
     console.error(err);
     status('这一笔没写出来，换个字试试');
@@ -141,11 +316,6 @@ async function build({ autoplay = true } = {}) {
     player.scene.finish();
     status('已就绪');
   }
-
-  if (player.onEnd) { /* 保持引用 */ }
-  player.onEnd = () => {
-    status(`写完 · ${next.strokeCount} 笔 · ${next.duration.toFixed(1)} 秒`);
-  };
 }
 
 function mount(next) {
@@ -157,8 +327,14 @@ function mount(next) {
   else $('#paper').querySelector('.paper-inner').prepend(next.svg);
 
   scene = next;
+  window.__scene = scene; // 调试用：方便在控制台/自动化里读当前场景
+  fx.attach(next.svg, next);
   player = new Player(scene, {
-    onEnd: () => status(`写完 · ${scene.strokeCount} 笔`),
+    onFrame: (t) => fx.tick(scene, t),
+    onEnd: () => {
+      fx.clear();
+      status(`写完 · ${scene.strokeCount} 笔`);
+    },
   });
 }
 
@@ -224,6 +400,18 @@ function weightLabel(v) {
   if (v <= 18) return '偏粗';
   return '粗';
 }
+
+const sealBtn = $('#sealBtn');
+function syncSealBtn() {
+  sealBtn.setAttribute('aria-pressed', String(state.seal));
+  sealBtn.textContent = state.seal ? '盖' : '不盖';
+}
+sealBtn.addEventListener('click', () => {
+  state.seal = !state.seal;
+  syncSealBtn();
+  writeHash();
+  build();
+});
 
 /* ---------------- 导出 ---------------- */
 
@@ -316,6 +504,7 @@ async function main() {
   $('#speedOut').textContent = `${state.speed.toFixed(1)}×`;
   $('#weight').value = String(state.weight);
   $('#weightOut').textContent = weightLabel(state.weight);
+  syncSealBtn();
 
   showVersion();
   status('正在加载字体…');
@@ -327,7 +516,26 @@ async function main() {
     if (document.hidden && player && player.playing) {
       player.stop();
       if (scene) scene.finish();
+      fx.clear();
     }
+  });
+
+  // 手动改地址栏里的参数（分享链接）时同步重建
+  window.addEventListener('hashchange', () => {
+    const before = `${state.text}|${state.presetId}|${state.speed}|${state.weight}|${state.seal}`;
+    readHash();
+    const after = `${state.text}|${state.presetId}|${state.speed}|${state.weight}|${state.seal}`;
+    if (before === after) return;
+    $('#textInput').value = state.text;
+    $('#charCount').textContent = String([...state.text].length);
+    $('#speed').value = String(state.speed);
+    $('#speedOut').textContent = `${state.speed.toFixed(1)}×`;
+    $('#weight').value = String(state.weight);
+    $('#weightOut').textContent = weightLabel(state.weight);
+    syncSealBtn();
+    renderPresets();
+    syncPaper(PRESET_MAP[state.presetId] || PRESETS[0]);
+    build();
   });
 }
 

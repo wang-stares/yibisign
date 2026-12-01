@@ -13,16 +13,29 @@ function exportSvgNode(scene, { background = true, width, height } = {}) {
   clone.querySelectorAll('use[stroke-dashoffset]').forEach((u) => {
     u.setAttribute('stroke-dashoffset', '0');
     u.setAttribute('stroke-width', '760');
+    u.setAttribute('stroke-opacity', '1');
   });
+  // 朱印：不管导出时有没有盖上，都落到盖好的样子
+  if (scene.seal) {
+    clone.querySelectorAll('g[filter="url(#seal-fx)"]').forEach((g) => {
+      g.setAttribute('opacity', '1');
+      if (scene.seal.transform) g.setAttribute('transform', scene.seal.transform(1));
+    });
+  }
   // 西文遮罩的渐变整体推到画面右侧 → 全白（全部可见）
   clone.querySelectorAll('linearGradient[id^="lg-"]').forEach((g) => {
     g.setAttribute('x1', '1000000');
     g.setAttribute('x2', '1000064');
   });
-  // 去掉笔尖
-  clone.querySelectorAll('g[opacity]').forEach((g) => {
-    if (g.querySelector('circle')) g.remove();
+  // 签格的框、结构层的辅助线：都推到画完的样子
+  clone.querySelectorAll('[data-reveal]').forEach((n) => {
+    n.setAttribute('stroke-dashoffset', '0');
+    const op = n.getAttribute('data-op');
+    if (op) n.setAttribute('stroke-opacity', op);
   });
+  clone.querySelectorAll('[data-overlay]').forEach((n) => n.setAttribute('opacity', '1'));
+  // 去掉笔尖
+  clone.querySelectorAll('g.pen').forEach((g) => g.remove());
 
   const w = width || Math.round(scene.box.w);
   const h = height || Math.round(scene.box.h);

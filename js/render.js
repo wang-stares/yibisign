@@ -3,15 +3,18 @@
  * ---------------------------------------------------------------
  * 视频导出时不能每帧去光栅化整份 SVG（一次几百毫秒，录出来只有 2fps）。
  * 这里用同一份几何在 Canvas 上重画：
- *   1. 已完成的笔画合并成一个 Path2D 一次填完；
+ *   1. 已完成的笔画合并成一个 Path2D 一次填完（空心预设改走描边）；
  *   2. 正在写的这一笔，先画到离屏画布，再用「笔骨虚线」做 destination-in，
  *      得到和 SVG 遮罩完全一样的逐笔显露效果；
- *   3. 西文用同一块离屏画布 + 软边渐变做 alpha 遮罩。
+ *   3. 西文用同一块离屏画布 + 软边渐变做 alpha 遮罩；
+ *   4. 光绘 / 浮雕 / 水影 / 粒子 / 朱印各有各的近似画法。
  * 单帧成本约 3–6ms，30fps 绰绰有余。
  */
 import { REVEAL_BAND } from './engine.js';
+import { ParticleField } from './particles.js';
 
 const ease = (t) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, t)));
+const TRAIL_LAG = 0.34;
 
 function progress(t, t0, dur) {
   if (t >= t0 + dur) return 1;
@@ -55,26 +58,116 @@ function headFor(run, p) {
   return m.x0 + (m.x1 - m.x0) * local;
 }
 
+function roundRect(c, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  c.beginPath();
+  c.moveTo(x + rr, y);
+  c.arcTo(x + w, y, x + w, y + h, rr);
+  c.arcTo(x + w, y + h, x, y + h, rr);
+  c.arcTo(x, y + h, x, y, rr);
+  c.arcTo(x, y, x + w, y, rr);
+  c.closePath();
+}
+
+/** 枯笔的飞白：一张会重复的干刷纹理 */
+const dryTile = (() => {
+  const S = 1024;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const g = c.getContext('2d');
+  let a = 9 ^ 0x9e3779b9;
+  const rnd = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = 0; i < 760; i++) {
+    const y = rnd() * S;
+    const h = 2 + rnd() * 13;
+    const w = 60 + rnd() * 540;
+    const x = rnd() * S;
+    g.fillStyle = `rgba(255,255,255,${(0.3 + rnd() * 0.7).toFixed(3)})`;
+    g.fillRect(x, y, w, h);
+  }
+  return c;
+})();
+
+/** 网点纸 */
+const dotTile = (() => {
+  const c = document.createElement('canvas');
+  c.width = 24;
+  c.height = 24;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(20,18,16,0.17)';
+  g.beginPath();
+  g.arc(12, 12, 4.6, 0, Math.PI * 2);
+  g.fill();
+  return c;
+})();
+
+/** 扫描线 */
+const scanTile = (() => {
+  const c = document.createElement('canvas');
+  c.width = 6;
+  c.height = 7;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(0,0,0,0.6)';
+  g.fillRect(0, 0, 6, 1.8);
+  return c;
+})();
+
 export function createRenderer(model) {
   const off = document.createElement('canvas');
   const octx = off.getContext('2d');
+  const ink = document.createElement('canvas');
+  const ictx = ink.getContext('2d');
+  const mir = document.createElement('canvas');
+  const mctx = mir.getContext('2d');
+  const tmp = document.createElement('canvas');
+  const tctx = tmp.getContext('2d');
   let offW = 0, offH = 0;
 
   const strokes = model.strokes.map((s) => ({
-    t0: s.t0, dur: s.dur, len: s.len, cum: s.cum, pts: s.pts,
+    seq: s.seq, t0: s.t0, dur: s.dur, len: s.len, cum: s.cum, pts: s.pts,
     path: new Path2D(s.d),
     median: medianPath(s.pts),
   }));
 
   const runs = model.runs.map((r) => ({
-    text: r.text, font: r.font, size: r.size, x: r.x, y: r.y,
+    seq: r.seq, text: r.text, font: r.font, size: r.size, x: r.x, y: r.y,
     width: r.width, start: r.start, marks: r.marks, t0: r.t0, dur: r.dur,
   }));
 
   const { box, preset, bold } = model;
+  const hollow = !!model.hollow;
+  const trail = !!model.trail;
+  const doMirror = !!model.mirror;
+  const dry = !!model.dry;
+  const glitch = !!model.glitch;
+  const extrude = model.extrude || null;
+  const registers = model.registers || [];
+  const useOff = doMirror || dry || !!extrude || registers.length > 0 || glitch;
+  const frameItems = (model.frame ? model.frame.items : []).map((f) => ({
+    ...f, path: new Path2D(f.d),
+  }));
+  const frameStart = model.frame ? model.frame.start : Infinity;
+  const burstPaths = model.burst ? model.burst.rays.map((d) => new Path2D(d)) : null;
+  const sketchLines = model.sketch
+    ? model.sketch.lines.map((l) => ({ ...l, path: new Path2D(l.d) }))
+    : null;
+  const glitchBands = model.glitchBands || [];
   const glowColor = preset.stops[Math.min(1, preset.stops.length - 1)];
+  const pk = Math.max(1, box.w / 2400);
+  const penK = model.penScale || 1;
 
-  return function render(canvas, time, { background = true, pen = true } = {}) {
+  const field = new ParticleField();
+  let lastT = -1;
+  let lastIndex = -1;
+
+  return function render(canvas, time, { background = true, pen = true, fx = true } = {}) {
     const W = canvas.width;
     const H = canvas.height;
     const ctx = canvas.getContext('2d');
@@ -83,6 +176,11 @@ export function createRenderer(model) {
     const oy = -box.y * s + (H - box.h * s) / 2;
     const apply = (c) => c.setTransform(s, 0, 0, s, ox, oy);
 
+    if (offW !== W || offH !== H) {
+      for (const cv of [off, ink, mir, tmp]) { cv.width = W; cv.height = H; }
+      offW = W; offH = H;
+    }
+
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
     if (background) {
@@ -90,88 +188,159 @@ export function createRenderer(model) {
       ctx.fillRect(0, 0, W, H);
     }
 
-    apply(ctx);
-    const grad = ctx.createLinearGradient(box.x, box.y, box.x + box.w * 0.72, box.y + box.h);
+    // 水影 / 枯笔 / 长影 / 套色 / 故障都要先拿到整层墨，才能二次处理
+    const dst = useOff ? ictx : ctx;
+    if (useOff) {
+      ictx.setTransform(1, 0, 0, 1, 0, 0);
+      ictx.clearRect(0, 0, W, H);
+    }
+    apply(dst);
+
+    const grad = dst.createLinearGradient(box.x, box.y, box.x + box.w * 0.72, box.y + box.h);
     preset.stops.forEach((c, i) => grad.addColorStop(i / Math.max(1, preset.stops.length - 1), c));
+
+    if (useOff || burstPaths || sketchLines) apply(ctx);
+
+    // 漫画：集中线 + 网点
+    if (burstPaths) {
+      const o = Math.min(1, Math.max(0, time / 0.45));
+      ctx.save();
+      ctx.globalAlpha = o;
+      ctx.fillStyle = '#141210';
+      ctx.globalAlpha = o * 0.17;
+      for (const p of burstPaths) ctx.fill(p);
+      ctx.restore();
+    }
+    if (preset.comic) {
+      ctx.save();
+      ctx.fillStyle = ctx.createPattern(dotTile, 'repeat');
+      ctx.globalAlpha = 1;
+      ctx.fillRect(box.x, box.y, box.w, box.h);
+      ctx.restore();
+    }
+    // 结构：辅助线先淡淡浮出来
+    if (sketchLines) {
+      const o = Math.min(1, Math.max(0, time / model.sketch.fade));
+      ctx.save();
+      ctx.globalAlpha = o;
+      for (const ln of sketchLines) {
+        ctx.strokeStyle = '#5b7ea6';
+        ctx.lineWidth = ln.width;
+        ctx.globalAlpha = o * ln.opacity;
+        if (ln.dash) ctx.setLineDash(ln.dash);
+        ctx.stroke(ln.path);
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+    }
 
     // —— 已完成笔画 ——
     const full = new Path2D();
     let hasFull = false;
     let active = null;
     let activePoint = null;
+    let activeIndex = -1;
 
     for (const st of strokes) {
       const p = progress(time, st.t0, st.dur);
       if (p >= 1) { full.addPath(st.path); hasFull = true; }
-      else if (p > 0) {
-        if (!active) { active = { st, p }; activePoint = pointAt(st.pts, st.cum, st.len, p); }
+      else if (p > 0 && !active) {
+        active = { st, p };
+        activePoint = pointAt(st.pts, st.cum, st.len, p);
+        activeIndex = st.seq;
       }
     }
 
-    const paintBody = () => {
+    const paintBody = (c) => {
       if (!hasFull) return;
-      ctx.fillStyle = grad;
-      ctx.fill(full, 'nonzero');
+      if (hollow) {
+        c.strokeStyle = grad;
+        c.lineWidth = 5;
+        c.lineJoin = 'round';
+        c.stroke(full);
+        return;
+      }
+      // 浮雕：往左上抹一层高光、右下压一层暗面，字面才有厚度
+      if (preset.bevel > 0) {
+        c.save();
+        c.globalAlpha = 0.5;
+        c.fillStyle = '#fffaf0';
+        c.translate(-2.4, -2.4);
+        c.fill(full, 'nonzero');
+        c.restore();
+        c.save();
+        c.globalAlpha = 0.42;
+        c.fillStyle = '#2b2519';
+        c.translate(3, 4.6);
+        c.fill(full, 'nonzero');
+        c.restore();
+      }
+      c.fillStyle = grad;
+      c.fill(full, 'nonzero');
       if (bold > 0) {
-        ctx.strokeStyle = grad;
-        ctx.lineWidth = bold;
-        ctx.lineJoin = 'round';
-        ctx.lineCap = 'round';
-        ctx.stroke(full);
+        c.strokeStyle = grad;
+        c.lineWidth = bold;
+        c.lineJoin = 'round';
+        c.lineCap = 'round';
+        c.stroke(full);
       }
     };
 
-    if (preset.glow > 0.02 && hasFull) {
-      ctx.save();
-      ctx.shadowColor = glowColor;
-      ctx.shadowBlur = preset.glow * 26 * s;
-      paintBody();
-      ctx.restore();
+    // 光绘：整层先垫一层晕开的余晖
+    if (trail && hasFull) {
+      dst.save();
+      dst.globalAlpha = 0.5;
+      if ('filter' in dst) dst.filter = `blur(${Math.max(1, 7 * s * 0.55)}px)`;
+      paintBody(dst);
+      dst.restore();
     }
-    paintBody();
+
+    if (preset.glow > 0.02 && hasFull) {
+      dst.save();
+      dst.shadowColor = glowColor;
+      dst.shadowBlur = preset.glow * 26 * s;
+      paintBody(dst);
+      dst.restore();
+    }
+    paintBody(dst);
 
     // —— 正在写的这一笔 ——
     if (active) {
-      if (offW !== W || offH !== H) {
-        off.width = W; off.height = H;
-        offW = W; offH = H;
-      }
       const { st, p } = active;
+
+      // 光绘的拖尾：同一条笔骨，落后半拍的虚线
+      if (trail) {
+        octx.setTransform(1, 0, 0, 1, 0, 0);
+        octx.clearRect(0, 0, W, H);
+        apply(octx);
+        paintActive(octx, st, grad, 1);
+        const tp = Math.max(0, (p - TRAIL_LAG) / (1 - TRAIL_LAG));
+        maskDash(octx, st, tp);
+        dst.save();
+        dst.globalAlpha = 0.55;
+        if ('filter' in dst) dst.filter = `blur(${Math.max(1, 5 * s * 0.6)}px)`;
+        dst.setTransform(1, 0, 0, 1, 0, 0);
+        dst.drawImage(off, 0, 0);
+        dst.restore();
+        apply(dst);
+      }
+
       octx.setTransform(1, 0, 0, 1, 0, 0);
       octx.clearRect(0, 0, W, H);
       apply(octx);
+      paintActive(octx, st, grad, 1);
+      maskDash(octx, st, p);
 
-      octx.fillStyle = grad;
-      octx.fill(st.path);
-      if (bold > 0) {
-        octx.strokeStyle = grad;
-        octx.lineWidth = bold;
-        octx.lineJoin = 'round';
-        octx.lineCap = 'round';
-        octx.stroke(st.path);
-      }
-
-      octx.globalCompositeOperation = 'destination-in';
-      octx.strokeStyle = '#fff';
-      octx.lineWidth = REVEAL_BAND;
-      octx.lineCap = 'round';
-      octx.lineJoin = 'round';
-      octx.setLineDash([st.len, st.len]);
-      octx.lineDashOffset = st.len * (1 - p);
-      octx.stroke(st.median);
-      octx.setLineDash([]);
-      octx.globalCompositeOperation = 'source-over';
-
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      dst.setTransform(1, 0, 0, 1, 0, 0);
       if (preset.glow > 0.02) {
-        ctx.save();
-        ctx.shadowColor = glowColor;
-        ctx.shadowBlur = preset.glow * 26 * s;
-        ctx.drawImage(off, 0, 0);
-        ctx.restore();
+        dst.save();
+        dst.shadowColor = glowColor;
+        dst.shadowBlur = preset.glow * 26 * s;
+        dst.drawImage(off, 0, 0);
+        dst.restore();
       }
-      ctx.drawImage(off, 0, 0);
-      apply(ctx);
+      dst.drawImage(off, 0, 0);
+      apply(dst);
     }
 
     // —— 西文（软边渐变遮罩）——
@@ -180,50 +349,321 @@ export function createRenderer(model) {
       if (p <= 0) continue;
       const head = headFor(r, p);
 
-      if (offW !== W || offH !== H) {
-        off.width = W; off.height = H;
-        offW = W; offH = H;
-      }
       octx.setTransform(1, 0, 0, 1, 0, 0);
       octx.clearRect(0, 0, W, H);
       apply(octx);
-      octx.font = `${r.size}px ${r.font}`;
-      octx.textBaseline = 'alphabetic';
-      octx.fillStyle = grad;
-      octx.fillText(r.text, r.x, r.y);
-      if (bold > 0) {
-        octx.strokeStyle = grad;
-        octx.lineWidth = bold * 0.7;
-        octx.strokeText(r.text, r.x, r.y);
+      paintRun(octx, r, grad, head);
+      maskGradient(octx, head);
+
+      if (trail) {
+        const back = r.start * 0.9 + 26;
+        const th = head - back;
+        // 拖尾：同一段文字往左压一段，再蒙一层更靠后的软边渐变
+        octx.globalCompositeOperation = 'source-over';
+        octx.clearRect(0, 0, W, H);
+        apply(octx);
+        paintRun(octx, r, grad, th);
+        maskGradient(octx, th);
+        dst.save();
+        dst.globalAlpha = 0.5;
+        if ('filter' in dst) dst.filter = `blur(${Math.max(1, 5 * s * 0.6)}px)`;
+        dst.setTransform(1, 0, 0, 1, 0, 0);
+        dst.drawImage(off, 0, 0);
+        dst.restore();
+        apply(dst);
+        octx.clearRect(0, 0, W, H);
+        apply(octx);
+        paintRun(octx, r, grad, head);
+        maskGradient(octx, head);
       }
 
-      octx.globalCompositeOperation = 'destination-in';
-      const g = octx.createLinearGradient(head - 46, 0, head + 18, 0);
-      g.addColorStop(0, 'rgba(255,255,255,1)');
-      g.addColorStop(1, 'rgba(255,255,255,0)');
-      octx.fillStyle = g;
-      octx.fillRect(box.x, box.y, box.w, box.h);
-      octx.globalCompositeOperation = 'source-over';
-
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.drawImage(off, 0, 0);
-      apply(ctx);
+      blit(dst);
 
       if (p < 1 && !activePoint) {
         activePoint = [head, r.y - r.size * 0.32];
+        activeIndex = r.seq;
       }
     }
+
+    // —— 离屏墨层的二次处理：飞白 / 长影 / 套色 / 故障切片 ——
+    if (useOff) {
+      if (dry) eraseDry(ictx);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (extrude) {
+        for (let i = extrude.steps; i >= 1; i--) {
+          blitTint(extrude.color, i * extrude.size * s, i * extrude.size * s, 1);
+        }
+      }
+      for (const reg of registers) {
+        blitTint(reg.color, reg.dx * s, reg.dy * s, reg.opacity);
+      }
+      ctx.drawImage(ink, 0, 0);
+      if (glitch) {
+        for (const b of glitchBands) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(0, oy + b.y * s, W, b.h * s);
+          ctx.clip();
+          ctx.drawImage(ink, b.dx * s, 0);
+          ctx.restore();
+        }
+      }
+      apply(ctx);
+    }
+
+    // —— 水影：把墨层倒映到纸面下 ——
+    if (doMirror) {
+      mctx.setTransform(1, 0, 0, 1, 0, 0);
+      mctx.clearRect(0, 0, W, H);
+      const axisPx = oy + model.mirrorAxis * s;
+      mctx.save();
+      mctx.translate(0, 2 * axisPx);
+      mctx.scale(1, -1);
+      if ('filter' in mctx) mctx.filter = `blur(${Math.max(1, 4 * s)}px)`;
+      mctx.drawImage(ink, 0, 0);
+      mctx.restore();
+      mctx.globalCompositeOperation = 'destination-in';
+      const mg = mctx.createLinearGradient(0, axisPx, 0, axisPx + 258 * s);
+      mg.addColorStop(0, 'rgba(255,255,255,0.85)');
+      mg.addColorStop(0.45, 'rgba(255,255,255,0.3)');
+      mg.addColorStop(1, 'rgba(255,255,255,0)');
+      mctx.fillStyle = mg;
+      mctx.fillRect(0, 0, W, H);
+      mctx.globalCompositeOperation = 'source-over';
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(mir, 0, 0);
+      apply(ctx);
+    }
+
+    // —— 结构：写到哪一笔，端点就亮哪一笔 ——
+    if (model.sketch) {
+      const o = Math.min(1, Math.max(0, time / model.sketch.fade));
+      for (const st of strokes) {
+        if (progress(time, st.t0, st.dur) < 1) continue;
+        const ends = [st.pts[0], st.pts[st.pts.length - 1]];
+        for (const pt of ends) {
+          if (!pt) continue;
+          ctx.save();
+          ctx.globalAlpha = o * 0.92;
+          ctx.beginPath();
+          ctx.arc(pt[0], pt[1], 6.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#ffffff';
+          ctx.fill();
+          ctx.strokeStyle = '#5b7ea6';
+          ctx.lineWidth = 2.6;
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+
+    // —— 签格：写完再把名字围起来 ——
+    for (const f of frameItems) {
+      const p = Math.min(1, Math.max(0, (time - (frameStart + f.t0)) / f.dur));
+      if (p <= 0) continue;
+      ctx.save();
+      ctx.globalAlpha = f.opacity * Math.min(1, p * 6);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = f.width;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.setLineDash([f.len, f.len]);
+      ctx.lineDashOffset = f.len * (1 - ease(p));
+      ctx.stroke(f.path);
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // —— 故障：扫描线 ——
+    if (glitch) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = ctx.createPattern(scanTile, 'repeat');
+      ctx.globalAlpha = 0.5;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+      apply(ctx);
+    }
+
+    // —— 粒子（星尘 / 泼墨）——
+    if (fx && (preset.particles > 0 || preset.splash > 0)) {
+      const dt = lastT < 0 || time < lastT ? 0 : Math.min(0.05, time - lastT);
+      if (lastT < 0 || time < lastT) field.clear();
+      if (activeIndex !== lastIndex) {
+        if (preset.splash > 0 && activePoint) {
+          field.splat(activePoint[0], activePoint[1], 7, { colors: preset.stops, size: [10 * pk, 24 * pk] });
+        }
+        lastIndex = activeIndex;
+      }
+      if (preset.particles > 0 && activePoint) {
+        field.dust(activePoint[0], activePoint[1], 3, {
+          colors: preset.stops, size: [6 * pk, 16 * pk],
+          spread: 20 * pk, speed: [40 * pk, 170 * pk], life: [1.0, 2.0],
+        });
+      }
+      field.step(dt);
+      drawParticles(ctx);
+    }
+    lastT = time;
 
     // —— 笔尖 ——
     if (pen && activePoint && time < model.duration) {
       const [px, py] = activePoint;
       ctx.fillStyle = preset.accent;
       ctx.globalAlpha = 0.16;
-      ctx.beginPath(); ctx.arc(px, py, 30, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(px, py, 34 * penK, 0, Math.PI * 2); ctx.fill();
       ctx.globalAlpha = 0.3;
-      ctx.beginPath(); ctx.arc(px, py, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(px, py, 15 * penK, 0, Math.PI * 2); ctx.fill();
       ctx.globalAlpha = 1;
-      ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(px, py, 7 * penK, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // —— 落款朱印 ——
+    if (model.seal) drawSeal(ctx);
+
+    function blitTint(color, dx, dy, alpha) {
+      tctx.setTransform(1, 0, 0, 1, 0, 0);
+      tctx.clearRect(0, 0, W, H);
+      tctx.drawImage(ink, 0, 0);
+      tctx.globalCompositeOperation = 'source-in';
+      tctx.fillStyle = color;
+      tctx.fillRect(0, 0, W, H);
+      tctx.globalCompositeOperation = 'source-over';
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(tmp, dx, dy);
+      ctx.restore();
+    }
+
+    function eraseDry(c) {
+      c.save();
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.globalCompositeOperation = 'destination-out';
+      c.fillStyle = c.createPattern(dryTile, 'repeat');
+      c.globalAlpha = 0.82;
+      c.fillRect(0, 0, W, H);
+      c.restore();
+    }
+
+    function blit(c) {
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.drawImage(off, 0, 0);
+      apply(c);
+    }
+
+    function paintActive(c, st, g, alpha) {
+      c.save();
+      c.globalAlpha = alpha;
+      if (hollow) {
+        c.strokeStyle = g;
+        c.lineWidth = 5;
+        c.lineJoin = 'round';
+        c.stroke(st.path);
+      } else {
+        c.fillStyle = g;
+        c.fill(st.path);
+        if (bold > 0) {
+          c.strokeStyle = g;
+          c.lineWidth = bold;
+          c.lineJoin = 'round';
+          c.lineCap = 'round';
+          c.stroke(st.path);
+        }
+      }
+      c.restore();
+    }
+
+    function maskDash(c, st, p) {
+      c.globalCompositeOperation = 'destination-in';
+      c.strokeStyle = '#fff';
+      c.lineWidth = REVEAL_BAND;
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.setLineDash([st.len, st.len]);
+      c.lineDashOffset = st.len * (1 - p);
+      c.stroke(st.median);
+      c.setLineDash([]);
+      c.globalCompositeOperation = 'source-over';
+    }
+
+    function paintRun(c, r, g, head) {
+      c.font = `${r.size}px ${r.font}`;
+      c.textBaseline = 'alphabetic';
+      if (hollow) {
+        c.strokeStyle = g;
+        c.lineWidth = 5;
+        c.strokeText(r.text, r.x, r.y);
+      } else {
+        c.fillStyle = g;
+        c.fillText(r.text, r.x, r.y);
+        if (bold > 0) {
+          c.strokeStyle = g;
+          c.lineWidth = bold * 0.7;
+          c.strokeText(r.text, r.x, r.y);
+        }
+      }
+      void head;
+    }
+
+    function maskGradient(c, head) {
+      c.globalCompositeOperation = 'destination-in';
+      const g = c.createLinearGradient(head - 46, 0, head + 18, 0);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g;
+      c.fillRect(box.x, box.y, box.w, box.h);
+      c.globalCompositeOperation = 'source-over';
+    }
+
+    function drawParticles(c) {
+      for (const p of field.items) {
+        c.globalAlpha = ParticleField.alpha(p);
+        c.fillStyle = p.color;
+        c.beginPath();
+        c.arc(p.x, p.y, ParticleField.radius(p), 0, Math.PI * 2);
+        c.fill();
+      }
+      c.globalAlpha = 1;
+    }
+
+    function drawSeal(c) {
+      const spec = model.seal;
+      if (time < model.sealAt) return;
+      const p = Math.min(1, (time - model.sealAt) / 0.34);
+      const e = 1 - Math.pow(1 - p, 3);
+      const sc = 1.16 - 0.16 * e - Math.sin(p * Math.PI) * 0.035;
+      const h = spec.size / 2;
+
+      c.save();
+      c.translate(spec.cx, spec.cy);
+      c.rotate((-5 * Math.PI) / 180);
+      c.scale(sc, sc);
+      c.globalAlpha = Math.min(1, p * 4);
+
+      roundRect(c, -h, -h, spec.size, spec.size, spec.size * 0.08);
+      c.fillStyle = '#b03b28';
+      c.fill();
+
+      c.globalAlpha *= 0.55;
+      roundRect(c, -h + spec.size * 0.07, -h + spec.size * 0.07,
+        spec.size * 0.86, spec.size * 0.86, spec.size * 0.04);
+      c.strokeStyle = '#f7f0e1';
+      c.lineWidth = spec.size * 0.016;
+      c.stroke();
+
+      c.globalAlpha = Math.min(1, p * 4) * 0.92;
+      c.fillStyle = '#f7f0e1';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      const n = spec.glyphs.length;
+      const band = spec.size * 0.74;
+      const step = band / n;
+      const fs = Math.min(spec.size * 0.4, step * 0.92);
+      c.font = `600 ${fs}px "Noto Serif SC", "Songti SC", serif`;
+      spec.glyphs.forEach((ch, i) => {
+        c.fillText(ch, 0, -h + (i + 0.5) * step + (spec.size - band) / 2);
+      });
+      c.restore();
     }
   };
 }

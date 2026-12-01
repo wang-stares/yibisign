@@ -192,6 +192,11 @@ a { color: inherit; }
 
 .stage-col { min-width: 0; }
 
+/* 预设一多，右侧面板就比画纸长；桌面端让画纸跟着滚，随时能看到当前的写法 */
+@media (min-width: 1021px) {
+  .stage-col { position: sticky; top: 84px; }
+}
+
 .paper {
   position: relative;
   border-radius: 8px;
@@ -419,6 +424,7 @@ a { color: inherit; }
 }
 .preset {
   padding: 0;
+  font-family: inherit;
   border: 1px solid var(--line);
   background: none;
   border-radius: 9px;
@@ -449,6 +455,46 @@ a { color: inherit; }
   box-shadow: 0 0 0 1px rgba(23, 20, 15, .62), var(--shadow-sm);
 }
 .preset[aria-pressed="true"] .pname { color: var(--ink); font-weight: 500; }
+
+/* 预设分组标题 */
+.preset-group {
+  grid-column: 1 / -1;
+  margin: 9px 0 -2px;
+  padding-left: 2px;
+  font-size: 10px;
+  letter-spacing: .24em;
+  color: var(--muted);
+}
+.preset-group:first-child { margin-top: 0; }
+
+/* 落款开关 */
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0 1px;
+  margin-top: 7px;
+  border-top: 1px dashed var(--line-soft);
+}
+.chip {
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: .12em;
+  padding: 3px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #fffdf8;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background .18s, color .18s, border-color .18s;
+}
+.chip:hover { border-color: rgba(23, 20, 15, .3); }
+.chip[aria-pressed="true"] {
+  background: #b03b28;
+  border-color: #b03b28;
+  color: #fffaf3;
+}
+.toggle-note { font-size: 10.5px; color: var(--muted); letter-spacing: .04em; }
 
 /* 滑杆 */
 .range {
@@ -619,7 +665,7 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.15); }
 @media (max-width: 1020px) {
   .studio { grid-template-columns: 1fr; }
   .panel { order: 2; }
-  .presets { grid-template-columns: repeat(6, 1fr); }
+  .presets { grid-template-columns: repeat(3, 1fr); max-width: 560px; }
   .preset .pname { font-size: 10px; padding: 5px 4px 6px; text-align: center; letter-spacing: .04em; }
 }
 
