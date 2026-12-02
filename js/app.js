@@ -31,8 +31,7 @@ let busy = false;
 
 /** 已下线的写法：旧分享链接落到最接近的现存写法 */
 const PRESET_ALIASES = {
-  stardust: 'ink', extrude: 'emboss', glitch: 'ink',
-  rainbow: 'cinnabar', marker: 'ink', confetti: 'ink',
+  extrude: 'emboss', rainbow: 'cinnabar', marker: 'ink',
   heart: 'cinnabar', wish: 'neon', smile: 'ink',
 };
 
@@ -262,6 +261,7 @@ const FAMILY_META = {
   '光 · 影': ['光影', '霓虹与辉光'],
   '质 · 感': ['质感', '金箔、浮雕、水影'],
   '版 · 面': ['版面', '框线与结构'],
+  '趣 · 玩': ['趣味', '星屑、彩纸与错位'],
   '印 · 样': ['印样', '网点、排线、贴纸'],
 };
 
@@ -283,7 +283,7 @@ function choosePreset(p) {
   build();
 }
 
-/** 写法按「同一类」收成六族：每族一行标题，族内变体并排，18 种不再铺成一片 */
+/** 写法按「同一类」收成七族：每族一行标题，族内变体并排，21 种不再铺成一片 */
 function renderPresets() {
   const host = $('#presets');
   if (!host) return;

@@ -1581,6 +1581,10 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
       if (time < dur) {
         const total = ribbon ? ribbon.len : wireSpec ? wireSpec.len : beadSpec.len;
         const pt = skelNode.getPointAtLength(total * ease(p));
+        activePoint = [pt.x, pt.y];
+        activeIndex = 0;
+        state.point = activePoint;
+        state.index = 0;
         pen.setAttribute('opacity', '1');
         pen.setAttribute('transform', `translate(${round(pt.x)} ${round(pt.y)})`);
       }
@@ -1598,7 +1602,7 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
       underNode.setAttribute('stroke-dashoffset', String(round(underLen * (1 - ease(p)))));
     }
 
-    if (!skelNode && activePoint && time < writeEnd) {
+    if (activePoint && time < writeEnd) {
       pen.setAttribute('opacity', '1');
       pen.setAttribute('transform', `translate(${round(activePoint[0])} ${round(activePoint[1])})`);
     } else {

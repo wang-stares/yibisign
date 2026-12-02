@@ -19,7 +19,8 @@
   - `engine.js` → SVG，负责屏幕显示（滤镜毛边、渐变、辉光）；
   - `render.js` → Canvas，负责视频导出（快，且可精确控制帧）。
 - 改书写效果时两套都要同步，否则「看到的」和「导出的」会不一致。
-- 粒子（泼墨）只有一份物理：`particles.js` 的 `ParticleField`，`app.js` 画成 SVG `<circle>`、`render.js` 画到 Canvas，不要各写一套。
+- 骨架字形（连笔 / 线框 / 珠链 / 艺术签）没有逐笔 `strokes`，笔尖坐标只在 `skelNode` 分支里算；算完必须写回 `state.point / state.index`，粒子层与笔尖都读它，只设 `activePoint` 不够。
+- 粒子（星尘 / 泼墨）只有一份物理：`particles.js` 的 `ParticleField`，`app.js` 画成 SVG `<circle>`、`render.js` 画到 Canvas，不要各写一套。
 - 一种写法 = 一组效果字段（`mode / bevel / specular / dry / trail / particles / splash / mirror / frame / sketch / comic / registers / extrude / glitch / fill / sticker / tilt / band / confetti / gradient / ornamentSet`），在 `presets.js` 里声明；engine 与 render 都按字段决定怎么画，**不按 id 写分支**。要加新写法，先想清楚它能不能拆成这些字段的组合。
   - `fill: {type:'dots'|'hatch', size, r, gap, width, angle}` —— 把墨色从渐变换成图案，SVG 走 `pattern`，Canvas 走 `makeFillPaint()`（4 倍分辨率 + `setTransform` 补偿），两边疏密必须一致。
   - `sticker: 1` —— 同一批笔画再画一层白色加粗描边垫在下面，再整体投影。
@@ -39,7 +40,7 @@
 - 装饰层（签格框、结构辅助线、集中线、扫描线）必须在 `exportSvgNode()` 里推到终态：框用 `data-reveal` + `data-op`，辅助层用 `data-overlay`；笔尖组用 `class="pen"` 才能被剔除。加新装饰层时别只改屏幕。
 - 笔画数据在运行时按需拉取，仓库内不落地字形文件。
 - 装饰（爱心 / 星星 / 笑脸）是一套独立的路径数据（`js/ornaments.js` 的 `ORNAMENT_PARTS` / `ORNAMENT_SETS`），SVG 与 Canvas 共用同一份 `d`。摆放靠锚点（`top-center / top-left / top-right / over-end / seal-top / right / left / bottom-center`）在 `placeOrnament()` 里算，**画布边界必须把装饰的实际外沿（含 `float` 浮动幅度）算进去**，否则导出会被切边；每帧只改 `opacity` 与 `transform`，不要重建节点。
-- 写法面板按「族」渲染：`renderPresets()` 遍历 `PRESET_GROUPS`，每族一个 `.family`（左侧族名 + 右侧 `.variants` 胶囊）；族名用 `FAMILY_META` 映射成墨色 / 笔触 / 光影 / 质感 / 版面 / 印样，别直接显示数据里的「墨 · 纸」。族是 `grid auto-fit minmax(300px,1fr)`（桌面一列、平板两列、iPad 三列），胶囊小样由 `swatchSvg()` / `swatchVariant()` 出，新增写法要补一种小样，否则胶囊里看不出差别。
+- 写法面板按「族」渲染：`renderPresets()` 遍历 `PRESET_GROUPS`，每族一个 `.family`（左侧族名 + 右侧 `.variants` 胶囊）；族名用 `FAMILY_META` 映射成墨色 / 笔触 / 光影 / 质感 / 版面 / 趣味 / 印样，别直接显示数据里的「墨 · 纸」。族是 `grid auto-fit minmax(300px,1fr)`（桌面一列、平板两列、iPad 三列），胶囊小样由 `swatchSvg()` / `swatchVariant()` 出，新增写法要补一种小样，否则胶囊里看不出差别。
 - 构图类开关（长横 / 竖幅）动的是**版式**，字形（连笔 / 线框 / 珠链）动的是**笔骨怎么变成墨**，都不是滤镜：改它们要同时看 `engine.js` 的骨架段与排版段、`render.js` 的 `ribbonItem / wireItem / beadItem / swashItem / underItem` 与 `app.js` 的 `syncPaper()`，三边不同步就会出现「屏幕上有、视频里空」或「纸面被撑变形」。
 - 导出在右栏「导出」分栏：`#pngBtn / #svgBtn / #videoBtn / #copyBtn / #linkBtn` 是四张 `.export-card` 加一条虚线链接按钮，`withBusy()` 统一禁用这一组；`flash()` 只改卡里的 `<b>` 文案再还原，别整块换 DOM。复制图片走 `renderCanvas({background:false})` 取透明底，别再存一份导出逻辑；顶栏 `#goExportBtn` 调 `activateTab('export')` 切栏。
 - 页面是「工作台」版式：`.topbar`（品牌 / 原理 / GitHub / 导出）→ `.app`（左 `.stage-col` / 右 `.panel` 404px）。`body{overflow:hidden}`，`.app` 高度 `calc(100dvh - var(--bar-h))`，两边各自滚动：画案居中、纸 `aspect-ratio:16/9`（竖幅切 `aspect-ratio:var(--ratio)` 且 `height:100%;width:auto`），右栏是四行 grid（compose / tabs / `.panel-body` 滚动 / foot）。`.stage-piece` 必须同时包住 `.paper` 与 `.stage-caption`。加栏位要同时改 `index.html` 的 `#tabs`、`data-pane` 与 `activateTab()`。
