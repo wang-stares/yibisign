@@ -380,22 +380,26 @@ a { color: inherit; }
 .panel-tabs button[aria-selected="true"] .tab-n { color: var(--verm); border-color: rgba(176, 59, 40, .34); }
 
 .panel-body {
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 14px 20px 26px;
   scrollbar-width: thin;
 }
+.pane { display: flex; flex-direction: column; min-height: 100%; }
 .pane[hidden] { display: none; }
 .pane-note {
   margin: 16px 0 0;
+  padding-top: 0;
   font-size: 10.5px;
   line-height: 1.9;
   letter-spacing: .04em;
   color: var(--muted);
 }
 
-/* 写法：八族，每族一行；族内变体并排，不再铺 27 张卡 */
+/* 写法：六族，每族一行；族内变体并排，18 种不再铺成一片 */
 .families {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
@@ -406,8 +410,8 @@ a { color: inherit; }
   display: grid;
   grid-template-columns: 54px minmax(0, 1fr);
   gap: 10px;
-  align-items: start;
-  padding: 7px 0 8px;
+  align-items: center;
+  padding: 9px 0 10px;
 }
 .family-head { display: flex; flex-direction: column; gap: 3px; margin: 0; padding-top: 4px; }
 .fam-name {
@@ -422,8 +426,8 @@ a { color: inherit; }
   appearance: none;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 4px 10px 4px 4px;
+  gap: 8px;
+  padding: 5px 12px 5px 5px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: rgba(255, 255, 255, .55);
@@ -433,21 +437,22 @@ a { color: inherit; }
 }
 .variant:hover { border-color: rgba(23, 20, 15, .32); background: #fffdf8; box-shadow: var(--shadow-sm); }
 .vswatch {
-  width: 28px;
-  height: 23px;
-  flex: 0 0 28px;
+  width: 34px;
+  height: 27px;
+  flex: 0 0 34px;
   border-radius: 5px;
   overflow: hidden;
   box-shadow: 0 0 0 1px rgba(23, 20, 15, .05) inset;
 }
 .vswatch svg { display: block; width: 100%; height: 100%; }
-.vname { font-size: 11.5px; letter-spacing: .06em; color: var(--ink-soft); line-height: 1; }
+.vname { font-size: 12px; letter-spacing: .06em; color: var(--ink-soft); line-height: 1; }
 .variant[aria-pressed="true"] {
   border-color: var(--verm);
   background: #fffaf2;
   box-shadow: 0 0 0 1px var(--verm) inset;
 }
 .variant[aria-pressed="true"] .vname { color: var(--verm); font-weight: 500; }
+.pane-note { margin-top: auto; }
 
 /* 字形 / 排版 / 落款 / 装饰 */
 .knob { padding: 15px 0; border-bottom: 1px dashed var(--line-soft); }
@@ -609,8 +614,16 @@ a { color: inherit; }
   #textInput { font-size: 22px; }
 }
 
+@media (min-width: 561px) and (max-width: 960px) {
+  .families { row-gap: 22px; }
+}
+
 @media (max-width: 1180px) {
   .pane-note { display: none; }
+  /* 窄栏（1024 横屏 348px）下胶囊收一档，三枚并排不折行 */
+  .variant { gap: 7px; padding: 4px 10px 4px 4px; }
+  .vswatch { width: 30px; height: 24px; flex-basis: 30px; }
+  .vname { font-size: 11px; }
 }
 
 @media (min-width: 961px) and (max-width: 1180px) {
@@ -662,7 +675,8 @@ a { color: inherit; }
   .families { grid-template-columns: 1fr; gap: 0; }
   .family { padding: 7px 0 8px; }
   .variants { gap: 5px; }
-  .vname { font-size: 10.5px; }
+  .vswatch { width: 30px; height: 24px; flex-basis: 30px; }
+  .vname { font-size: 11px; }
   .fam-name { font-size: 12.5px; }
   .knob { padding: 11px 0; }
   .export-card { padding: 10px; }

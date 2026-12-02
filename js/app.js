@@ -29,12 +29,26 @@ let busy = false;
 
 /* ---------------- 状态与地址栏 ---------------- */
 
+/** 已下线的写法：旧分享链接落到最接近的现存写法 */
+const PRESET_ALIASES = {
+  stardust: 'ink', extrude: 'emboss', glitch: 'ink',
+  rainbow: 'cinnabar', marker: 'ink', confetti: 'ink',
+  heart: 'cinnabar', wish: 'neon', smile: 'ink',
+};
+
+/** 随写法一起下线的装饰：没有显式 or= 时补回，旧链接不至于丢一层 */
+const RETIRED_ORNAMENT = { heart: 'heart', wish: 'star', smile: 'smile' };
+
 function readHash() {
   try {
     const params = new URLSearchParams(location.hash.replace(/^#/, ''));
     if (params.get('t')) state.text = params.get('t').slice(0, MAX_LEN);
     const sid = params.get('s');
     if (sid && PRESET_MAP[sid]) state.presetId = sid;
+    else if (sid && PRESET_ALIASES[sid]) {
+      state.presetId = PRESET_ALIASES[sid];
+      if (!params.get('or') && RETIRED_ORNAMENT[sid]) state.ornament = RETIRED_ORNAMENT[sid];
+    }
     else if (sid === 'cursive') state.form = 'link';        // v1.3 的「一笔」旧链接
     else if (sid && LAYOUT_MAP[sid]) state.layout = sid;
     const lay = params.get('lay');
@@ -248,8 +262,6 @@ const FAMILY_META = {
   '光 · 影': ['光影', '霓虹与辉光'],
   '质 · 感': ['质感', '金箔、浮雕、水影'],
   '版 · 面': ['版面', '框线与结构'],
-  '趣 · 玩': ['趣味', '粒子与小玩意'],
-  '彩 · 饰': ['配色', '成套色，带装饰'],
   '印 · 样': ['印样', '网点、排线、贴纸'],
 };
 
@@ -271,7 +283,7 @@ function choosePreset(p) {
   build();
 }
 
-/** 写法按「同一类」收成八族：每族一行标题，族内变体并排，27 种不再铺成一片 */
+/** 写法按「同一类」收成六族：每族一行标题，族内变体并排，18 种不再铺成一片 */
 function renderPresets() {
   const host = $('#presets');
   if (!host) return;
