@@ -87,12 +87,15 @@
 - 移动端 390 / 340 下基础五列每枚约 51–61px，两字标签仍可读；实测无横向溢出。
 
 
-## 8. 字形面板（v1.18.0）
+## 8. 字形面板（v1.18.0 · 19 种）
 
-- 字形从 12 种扩到 16 种，按书写阶段排成四排：基础 `pen / link / silk / wire / bead` 五列，艺术 `art / streamer / coil / loop` 四列，笔势 `square / tremor / echo / wave` 四列，收锋 `under / ring / slant` 三列。`#formBtn` 的 `.chips-5` 只给基础排用，艺术与笔势用 `.chips-4`，收锋继续 `.chips-3`。
-- 字形 Tab 徽标从 12 改为 16；所有 `[data-form]` 仍由 `FORM_MAP` 校验，`f=` 深链与旧字形保持兼容。
+- 字形从 12 种扩到 19 种，按书写阶段排成五排：基础 `pen / link / silk / wire / bead` 五列，艺术 `art / streamer / coil / loop` 四列，笔势 `square / tremor / echo / wave` 四列，破格 `reverse / splay / flying` 三列，收锋 `under / ring / slant` 三列。`#formBtn` 的 `.chips-5` 只给基础排用，艺术与笔势用 `.chips-4`，破格与收锋用 `.chips-3`。
+- 字形 Tab 徽标从 12 改为 19；所有 `[data-form]` 仍由 `FORM_MAP` 校验，`f=` 深链与旧字形保持兼容。
 - `square` 方折先把 `ribbonSamples` 的圆滑骨架用 RDP 压成少量折点，再走 `polylinePath`；`ribbonOutline(..., sharp=true)` 用直线封边，`mask` 与 Canvas 的 `lineCap` 用 `butt`，折角才不被二次曲线磨圆。
 - `tremor` 颤笔与 `wave` 波磔都是在骨架采样之后加确定性位移：前者按点序叠两组正弦细颤，后者沿横向叠一组低频水波；两者不引入随机数，Canvas 与 SVG 的每一帧才能重合。
 - `echo` 双影不是把主笔加粗：主笔之外再生成一份 `w * 0.58` 的淡墨路径，`model.ribbon` 额外带 `echoFill / echoDx / echoDy / echoOpacity / maskWidth / cap`。SVG 先落影再落正笔；Canvas 在 `ribbonItem` 的同一进度里再走一遍，`dst.globalAlpha` 才是第二层的透明度，不能设在离屏 `octx` 上。
-- 双影向右下错开，边界扩 `bx1 += 210`、`by1 += 150`，否则 PNG / SVG 导出的第二层会被裁；`wave` 上下各扩 30，`tremor` 四周各扩 12。朱印仍走默认落款位置，双影的淡影不会盖住印。
-- 移动端 390 / 340 下基础五列每枚约 51–61px，笔势四列每枚约 65–78px；四排实测无横向溢出。
+- 双影向右下错开，边界扩 `bx1 += 210`、`by1 += 150`，否则 PNG / SVG 导出的第二层会被裁；`wave` 上下各扩 30，`tremor` 四周各扩 12，`splay` 三股墨四周各扩 55。朱印仍走默认落款位置，双影的淡影不会盖住印。
+- `reverse` 反写：在骨架采样完成后把每个点变成 `[totalW - x, y, h]`，整幅左右镜像，笔路和字序一起反；不改 `dLine` 的生成方式，也不额外扩边界。
+- `splay` 散锋：`offsetSamples(sp, ±22)` 沿每段法线推开骨架，中间股 `0.62w`、两边股 `0.4w`，三段轮廓用空格拼成一份复合 `fillD`；`maskWidth` 取 `w * 1.2 + 80`，保证三股都在进度遮罩里。
+- `flying` 飞白：`splitSamples(sp, 190, 18)` 按弧长切段，段末留 18 单位空档，再逐段 `ribbonOutline` 合成复合 `fillD`；`dLine` 仍保留整条连续笔骨，遮罩按原笔顺推进，所以飞白不会打乱书写顺序。
+- 移动端 390 / 340 下基础五列每枚约 51–61px，笔势四列每枚约 65–78px，破格三列每枚约 96–112px；五排实测无横向溢出。

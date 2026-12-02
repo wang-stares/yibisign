@@ -221,6 +221,9 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
   const tremor = form === 'tremor';
   const echo = form === 'echo';
   const wave = form === 'wave';
+  const reverse = form === 'reverse';
+  const splay = form === 'splay';
+  const flying = form === 'flying';
   const wire = form === 'wire';
   const bead = form === 'bead';
   const art = form === 'art' || form === 'streamer' || form === 'coil' || form === 'loop'
@@ -237,7 +240,7 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
     slant: { big: 1.42, last: 0.84, dy: 10, squeeze: 0.9, stretch: 1.1, rot: -12 },
   };
   const artTune = art ? ART_TUNE[artKind] : null;
-  const skeleton = link || silk || square || tremor || echo || wave || wire || bead || art;
+  const skeleton = link || silk || square || tremor || echo || wave || reverse || splay || flying || wire || bead || art;
   // 排版：横排 / 长横 / 竖幅
   const swash = layout === 'swash';
   const vertical = layout === 'vertical';
@@ -375,6 +378,13 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
     bx1 += 12;
     by0 -= 12;
     by1 += 12;
+  }
+  if (splay) {
+    // 三股墨会向两侧散开
+    bx0 -= 55;
+    bx1 += 55;
+    by0 -= 55;
+    by1 += 55;
   }
   for (const o of ornaments) {
     // 装饰还会上下浮，边界要把浮动的幅度也算进去，否则导出会被切
@@ -1048,6 +1058,7 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
     if (square) sp = simplifySamples(sp, 8);
     if (tremor) sp = tremorSamples(sp, 7.5);
     if (wave) sp = waveSamples(sp, 16);
+    if (reverse) sp = sp.map((p) => [totalW - p[0], p[1], p[2]]);
     if (silk && sp.length > 1) {
       // 游丝：在连笔骨架上再接一缕更细的尾线，末端收到几乎看不见
       const k = Math.min(1.12, Math.max(0.6, totalW / 3150));
@@ -1070,13 +1081,30 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
     if (sp.length > 1) {
       const dLine = square ? polylinePath(sp) : splinePath(sp);
 
-      if (link || silk || square || tremor || echo || wave || art) {
+      if (link || silk || square || tremor || echo || wave || reverse || splay || flying || art) {
         // 连笔 / 游丝 / 笔势：整幅只有一条线，线身按行进方向收放
-        const w = (silk ? 18 : (square ? 30 : (art ? 46 : 36))) + Math.max(0, bold) * 0.8;
+        const w = (silk ? 18 : (square ? 30 : (splay ? 38 : (flying ? 34 : (art ? 46 : 36)))))
+          + Math.max(0, bold) * 0.8;
         // 第二层用同一副骨架，偏移交给渲染层，避免几何与画面各偏移一次
         const echoFill = echo ? ribbonOutline(sp, w * 0.58, square) : null;
-        const dFill = ribbonOutline(sp, w, square);
-        const maskW = w * 2.2 + (echo ? 205 : 0);
+        let dFill = '';
+        if (splay) {
+          // 散锋：中间一股实，左右两股细，三股合起来才是一朵开叉的笔锋
+          const strands = [[-22, 0.4], [0, 0.62], [22, 0.4]];
+          for (const [off, k] of strands) {
+            dFill += (dFill ? ' ' : '') + ribbonOutline(offsetSamples(sp, off), w * k, false);
+          }
+        } else if (flying) {
+          // 飞白：把一条连续的笔骨切成有呼吸的短段，段间露出纸色
+          const pieces = splitSamples(sp, 190, 18);
+          for (const piece of pieces) {
+            if (piece.length > 1) dFill += (dFill ? ' ' : '') + ribbonOutline(piece, w, false);
+          }
+          if (!dFill) dFill = ribbonOutline(sp, w, false);
+        } else {
+          dFill = ribbonOutline(sp, w, square);
+        }
+        const maskW = splay ? w * 1.2 + 80 : (flying ? w * 2.2 + 24 : (w * 2.2 + (echo ? 205 : 0)));
         const rmask = el('mask', {
           id: 'ribbon-mask', maskUnits: 'userSpaceOnUse',
           x: round(bx0 - 40), y: round(by0 - 40),
@@ -2171,6 +2199,56 @@ function waveSamples(sp, amp = 12) {
     p[1] + Math.sin(p[0] * 0.0048) * amp,
     p[2] == null ? 1 : p[2],
   ]);
+}
+
+/* 散锋：沿每一段的法线把骨架推开，三股墨才不会挤成一根粗线 */
+function offsetSamples(sp, dist) {
+  const n = sp.length;
+  return sp.map((p, i) => {
+    const a = sp[Math.max(0, i - 1)];
+    const b = sp[Math.min(n - 1, i + 1)];
+    let tx = b[0] - a[0];
+    let ty = b[1] - a[1];
+    const l = Math.hypot(tx, ty) || 1;
+    tx /= l;
+    ty /= l;
+    return [
+      p[0] - ty * dist,
+      p[1] + tx * dist,
+      p[2] == null ? 1 : p[2],
+    ];
+  });
+}
+
+/* 飞白：按弧长把笔骨切成一段一段，段间留出纸色 */
+function splitSamples(sp, seg = 140, gap = 30) {
+  if (sp.length < 3) return [sp];
+  const out = [];
+  let cur = [sp[0]];
+  let acc = 0;
+  let inGap = false;
+  for (let i = 1; i < sp.length; i += 1) {
+    const p = sp[i];
+    const prev = sp[i - 1];
+    acc += Math.hypot(p[0] - prev[0], p[1] - prev[1]);
+    if (inGap) {
+      if (acc >= gap) {
+        cur = [p];
+        acc = 0;
+        inGap = false;
+      }
+      continue;
+    }
+    cur.push(p);
+    if (acc >= seg) {
+      if (cur.length > 1) out.push(cur);
+      cur = [];
+      acc = 0;
+      inGap = true;
+    }
+  }
+  if (cur.length > 1) out.push(cur);
+  return out;
 }
 
 /* 方折用的直线路径，不经过 Catmull-Rom 磨角 */
