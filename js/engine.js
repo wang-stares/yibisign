@@ -2353,11 +2353,12 @@ function buildScanPattern() {
 
 
 export class Player {
-  constructor(scene, { onProgress, onEnd, onFrame } = {}) {
+  constructor(scene, { onProgress, onEnd, onFrame, onStart } = {}) {
     this.scene = scene;
     this.onProgress = onProgress;
     this.onEnd = onEnd;
     this.onFrame = onFrame;
+    this.onStart = onStart;
     this.playing = false;
     this.raf = 0;
     this.start = 0;
@@ -2370,6 +2371,7 @@ export class Player {
     scene.update(0);
     this.playing = true;
     this.start = performance.now();
+    if (this.onStart) this.onStart();
     const tick = (now) => {
       if (!this.playing) return;
       const t = (now - this.start) / 1000;

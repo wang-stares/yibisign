@@ -3,6 +3,7 @@ import { buildScene, Player } from './engine.js';
 import { ParticleField } from './particles.js';
 import { loadChars } from './hanzi.js';
 import { savePng, saveSvg, recordVideo, renderCanvas } from './exporter.js';
+import { createRenderer } from './render.js';
 import { ORNAMENT_PARTS } from './ornaments.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -271,25 +272,116 @@ const FAMILY_META = {
   '印 · 样': ['印样', '网点、排线、贴纸'],
 };
 
-function syncPresetSelection() {
+let familyFilter = 'all';
+
+function presetFamily(p) {
+  return p && p.group ? p.group : '';
+}
+
+function syncPresetSelection(reveal = false) {
   const host = $('#presets');
   if (!host) return;
+  const active = PRESET_MAP[state.presetId] || PRESETS[0];
   host.querySelectorAll('.variant').forEach((b) => {
     b.setAttribute('aria-pressed', String(b.dataset.id === state.presetId));
   });
+  const nowName = $('#presetNowName');
+  if (nowName) nowName.textContent = active.name;
+  const nowTag = $('#presetNowTag');
+  if (nowTag) {
+    nowTag.textContent = active.tag || '';
+    nowTag.title = active.tag || '';
+  }
+  if (!reveal) return;
+  // 用「上一种 / 下一种」切换时，把当前卡片带进视线；分类不对就先切到它所属的族
+  if (familyFilter !== 'all' && presetFamily(active) !== familyFilter) {
+    applyFamilyFilter(presetFamily(active), { scroll: false });
+  }
+  const btn = host.querySelector(`.variant[data-id="${state.presetId}"]`);
+  const body = document.querySelector('.panel-body');
+  if (!btn || !body) return;
+  const br = btn.getBoundingClientRect();
+  const pr = body.getBoundingClientRect();
+  if (br.top < pr.top + 8) body.scrollTop -= (pr.top + 8 - br.top);
+  else if (br.bottom > pr.bottom - 8) body.scrollTop += (br.bottom - pr.bottom + 8);
 }
 
-function choosePreset(p) {
-  if (state.presetId === p.id) return;
+function choosePreset(p, { reveal = false } = {}) {
+  if (state.presetId === p.id) {
+    syncPresetSelection(reveal);
+    return;
+  }
   state.presetId = p.id;
-  syncPresetSelection();
+  syncPresetSelection(reveal);
   syncPaper(p);
   syncOrnBtn();
   writeHash();
   build();
 }
 
-/** 写法按「同一类」收成七族：每族一行标题，族内变体并排，25 种不再铺成一片 */
+function applyFamilyFilter(name, { scroll = true } = {}) {
+  const next = name === 'all' || PRESET_GROUPS.some((g) => g.name === name) ? name : 'all';
+  familyFilter = next;
+  const host = $('#presets');
+  if (host) {
+    host.querySelectorAll('.family').forEach((sec) => {
+      sec.hidden = next !== 'all' && sec.dataset.group !== next;
+    });
+  }
+  const cats = $('#presetCats');
+  if (cats) {
+    cats.querySelectorAll('.preset-cat').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.family === next));
+    });
+  }
+  if (scroll) {
+    const body = document.querySelector('.panel-body');
+    if (body) body.scrollTop = 0;
+  }
+}
+
+function renderPresetCats() {
+  const host = $('#presetCats');
+  if (!host) return;
+  host.innerHTML = '';
+  const entries = [
+    { family: 'all', label: '全部', count: PRESETS.length },
+    ...PRESET_GROUPS.map((g) => {
+      const [label] = FAMILY_META[g.name] || [g.name];
+      return { family: g.name, label, count: g.items.length };
+    }),
+  ];
+  for (const item of entries) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'preset-cat';
+    btn.dataset.family = item.family;
+    btn.setAttribute('aria-pressed', String(item.family === familyFilter));
+    btn.innerHTML = `<span>${item.label}</span><span class="cat-n">${item.count}</span>`;
+    btn.title = item.family === 'all' ? '显示全部写法' : `只看${item.label}`;
+    btn.addEventListener('click', () => applyFamilyFilter(item.family));
+    host.appendChild(btn);
+  }
+}
+
+function stepPreset(dir) {
+  const pool = familyFilter === 'all'
+    ? PRESETS
+    : PRESETS.filter((p) => p.group === familyFilter);
+  if (!pool.length) return;
+  const i = pool.findIndex((p) => p.id === state.presetId);
+  const next = i < 0
+    ? pool[dir > 0 ? 0 : pool.length - 1]
+    : pool[(i + dir + pool.length) % pool.length];
+  choosePreset(next, { reveal: true });
+}
+
+function initPresetTools() {
+  $('#presetPrev')?.addEventListener('click', () => stepPreset(-1));
+  $('#presetNext')?.addEventListener('click', () => stepPreset(1));
+}
+
+/** 写法按「同一类」收成七族；每族三列等宽卡片，分类可筛选，当前写法可用左右箭头切换 */
 function renderPresets() {
   const host = $('#presets');
   if (!host) return;
@@ -299,9 +391,10 @@ function renderPresets() {
     const sec = document.createElement('section');
     sec.className = 'family';
     sec.dataset.group = g.name;
+    sec.dataset.count = String(g.items.length);
     const head = document.createElement('div');
     head.className = 'family-head';
-    head.innerHTML = `<span class="fam-name">${label}</span>`;
+    head.innerHTML = `<span class="fam-name">${label}</span><span class="fam-count">${g.items.length}</span>`;
     sec.title = hint;
     const row = document.createElement('div');
     row.className = 'variants';
@@ -312,16 +405,19 @@ function renderPresets() {
       btn.dataset.id = p.id;
       btn.setAttribute('aria-pressed', String(p.id === state.presetId));
       btn.title = `${p.name} · ${p.tag}`;
-      btn.setAttribute('aria-label', `${label}：${p.name}`);
+      btn.setAttribute('aria-label', `${label}：${p.name}，${p.tag}`);
       btn.innerHTML = `
         <span class="vswatch" style="background:${p.bg}">${swatchSvg(p)}</span>
-        <span class="vname">${p.name}</span>`;
+        <span class="vtext"><span class="vname">${p.name}</span><span class="vtag">${p.tag}</span></span>`;
       btn.addEventListener('click', () => choosePreset(p));
       row.appendChild(btn);
     }
     sec.append(head, row);
     host.appendChild(sec);
   }
+  renderPresetCats();
+  applyFamilyFilter(familyFilter, { scroll: false });
+  syncPresetSelection();
 }
 
 function syncPaper(preset) {
@@ -330,10 +426,12 @@ function syncPaper(preset) {
   if (stage) stage.dataset.ratio = preset.vertical ? 'portrait' : 'landscape';
   paper.dataset.paper = preset.paper;
   paper.dataset.preset = preset.id;
+  paper.style.background = '';
   if (preset.paper === 'light') {
-    paper.style.background = `radial-gradient(120% 100% at 18% 0%, #fffdf8 0%, ${preset.bg} 46%, ${preset.bg} 100%)`;
+    // 用 CSS 变量而不是内联 background，书写时才叠得上纸纹；写完终态仍是同一层渐变
+    paper.style.setProperty('--paper-bg', `radial-gradient(120% 100% at 18% 0%, #fffdf8 0%, ${preset.bg} 46%, ${preset.bg} 100%)`);
   } else {
-    paper.style.background = '';
+    paper.style.removeProperty('--paper-bg');
   }
   const lay = LAYOUT_MAP[state.layout];
   const form = FORM_MAP[state.form];
@@ -432,6 +530,99 @@ function createFxLayer() {
 
 const fx = createFxLayer();
 
+/* ---------------- 屏幕预览画布 ---------------- */
+/*
+ * SVG 滤镜在书写过程中每帧都要重算整层 feTurbulence / displacement，
+ * 低配机器会掉到个位数帧率。播放时先用 Canvas 画同一份 model，写完再切回
+ * SVG 终态：屏幕上的最终效果不变，书写过程不再被滤镜拖住。
+ * 需要强制看 SVG 动画时可加 ?screen=svg。
+ */
+const USE_CANVAS_SCREEN = !/[?&]screen=svg(?:&|$)/.test(location.search);
+const SCREEN_DPR_CAP = 1.25;
+const SCREEN_OPTS = { background: false, pen: true, fx: true, fast: true };
+const preview = { canvas: null, renderer: null, scene: null, t: 0, active: false, failed: false };
+
+function ensurePreviewCanvas() {
+  if (preview.canvas) return preview.canvas;
+  const paper = $('#paper');
+  if (!paper) return null;
+  const c = document.createElement('canvas');
+  c.className = 'paper-canvas';
+  c.setAttribute('aria-hidden', 'true');
+  paper.appendChild(c);
+  preview.canvas = c;
+  return c;
+}
+
+function fitPreviewCanvas() {
+  const paper = $('#paper');
+  const c = preview.canvas;
+  if (!paper || !c) return;
+  const dpr = Math.min(SCREEN_DPR_CAP, Math.max(1, window.devicePixelRatio || 1));
+  const w = Math.max(1, Math.round(paper.clientWidth * dpr));
+  const h = Math.max(1, Math.round(paper.clientHeight * dpr));
+  if (c.width !== w || c.height !== h) {
+    c.width = w;
+    c.height = h;
+  }
+}
+
+function beginPreview(sc) {
+  if (!USE_CANVAS_SCREEN || preview.failed) return;
+  const c = ensurePreviewCanvas();
+  if (!c) return;
+  try {
+    preview.scene = sc;
+    preview.renderer = createRenderer(sc.model);
+    preview.t = 0;
+    preview.active = true;
+    fitPreviewCanvas();
+    preview.renderer(c, 0, SCREEN_OPTS);
+    $('#paper')?.classList.add('is-writing');
+  } catch (err) {
+    console.error('Canvas 预览启动失败，回到 SVG 动画', err);
+    preview.failed = true;
+    endPreview();
+  }
+}
+
+function framePreview(t) {
+  if (!preview.active || !preview.renderer || !preview.canvas) return;
+  preview.t = t;
+  try {
+    preview.renderer(preview.canvas, t, SCREEN_OPTS);
+  } catch (err) {
+    console.error('Canvas 预览中断，回到 SVG 动画', err);
+    preview.failed = true;
+    endPreview();
+  }
+}
+
+function endPreview() {
+  preview.active = false;
+  $('#paper')?.classList.remove('is-writing');
+}
+
+function resetPreview() {
+  endPreview();
+  preview.scene = null;
+  preview.renderer = null;
+  preview.failed = false;
+}
+
+let previewResize = null;
+function observePreviewResize() {
+  const paper = $('#paper');
+  if (!paper || typeof ResizeObserver === 'undefined') return;
+  previewResize?.disconnect();
+  previewResize = new ResizeObserver(() => {
+    if (!preview.active) return;
+    fitPreviewCanvas();
+    framePreview(preview.t);
+  });
+  previewResize.observe(paper);
+}
+
 /* ---------------- 构建与播放 ---------------- */
 
 async function build({ autoplay = true } = {}) {
@@ -481,6 +672,7 @@ async function build({ autoplay = true } = {}) {
 
 function mount(next) {
   if (player) player.stop();
+  resetPreview();
   const old = document.getElementById('sign');
   next.svg.id = 'sign';
   next.svg.setAttribute('aria-label', state.text);
@@ -499,8 +691,13 @@ function mount(next) {
   } // 调试用：方便在控制台/自动化里读当前场景
   fx.attach(next.svg, next);
   player = new Player(scene, {
-    onFrame: (t) => fx.tick(scene, t),
+    onStart: () => beginPreview(scene),
+    onFrame: (t) => {
+      if (preview.active) framePreview(t);
+      else fx.tick(scene, t);
+    },
     onEnd: () => {
+      endPreview();
       fx.clear();
       status(`写完 · ${scene.strokeCount} 笔`);
     },
@@ -807,6 +1004,7 @@ async function showVersion() {
 async function main() {
   readHash();
   renderPresets();
+  initPresetTools();
   initTabs();
   initAbout();
   syncPaper(PRESET_MAP[state.presetId] || PRESETS[0]);
@@ -823,6 +1021,7 @@ async function main() {
   syncLayBtn();
 
   showVersion();
+  observePreviewResize();
   status('正在加载字体…');
   await warmFonts();
   await build();
@@ -831,6 +1030,7 @@ async function main() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && player && player.playing) {
       player.stop();
+      endPreview();
       if (scene) scene.finish();
       fx.clear();
     }
@@ -854,6 +1054,7 @@ async function main() {
     syncFormBtn();
     syncLayBtn();
     renderPresets();
+    syncPresetSelection(true);
     syncPaper(PRESET_MAP[state.presetId] || PRESETS[0]);
     build();
   });

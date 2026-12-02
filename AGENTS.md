@@ -21,10 +21,11 @@
   - `material.js`：`materialFor(preset)` 与 `buildFiberPattern()`；纸墨参数只在这里定，SVG 与 Canvas 共用。
   - `filters.js`：SVG 墨层滤镜有序注册表 `FILTER_EFFECTS`，每项 `{ id, when, apply }`；新增滤镜用 `registerFilterEffect()`，`buildFilter(preset, material)` 只负责建 `<filter>` 与按顺序执行。
   - `canvas-fx.js`：Canvas 整层后处理注册表 `CANVAS_POST_EFFECTS`，分 `under / over`；新增视频特效用 `registerCanvasPost()`，`render.js` 只调 `runCanvasPost(stage, env)`。
-- 渲染分两套，共享同一份几何（`engine.js` 产出的 `model`）：
-  - `engine.js` → SVG，负责屏幕显示（滤镜毛边、渐变、辉光）；
-  - `render.js` → Canvas，负责视频导出（快，且可精确控制帧）。
-- 改书写效果时两套都要同步，否则「看到的」和「导出的」会不一致。
+- 渲染分三层，共享同一份几何（`engine.js` 产出的 `model`）：
+  - `engine.js` → SVG，负责终态显示（滤镜毛边、渐变、辉光）；
+  - `render.js` → Canvas，负责视频导出，以及屏幕播放时的书写过程（`fast` 模式，写完即停）；
+  - `add ?screen=svg` 可强制屏幕也走原 SVG 动画，仅作诊断，不参与分享链接。
+- 屏幕播放时 Canvas 只负责过程，终态必须回到 SVG：`.paper.is-writing` 隐藏 `#sign`、显示 `.paper-canvas`；`endPreview()` 移除类后 SVG 接管。改书写效果时 SVG 终态、Canvas 屏幕过程、Canvas 视频三处都要同步，否则「看到的」和「导出的」会不一致。
 - 骨架字形（连笔 / 线框 / 珠链 / 艺术签）没有逐笔 `strokes`，笔尖坐标只在 `skelNode` 分支里算；算完必须写回 `state.point / state.index`，粒子层与笔尖都读它，只设 `activePoint` 不够。
 - 粒子（星尘 / 泼墨）只有一份物理：`particles.js` 的 `ParticleField`，`app.js` 画成 SVG `<circle>`、`render.js` 画到 Canvas，不要各写一套。
 - 一种写法 = 一组效果字段（`mode / bevel / specular / dry / chalk / trail / particles / splash / mirror / frame / sketch / comic / registers / extrude / glitch / fill / sticker / tilt / band / confetti / trace / gradient / ornamentSet`），在 `presets.js` 里声明；`compilePreset()` 会补默认值并派生 `caps`，engine 与 render 都按字段 / `caps` 决定怎么画，**不按 id 写分支**。要加新写法，先想清楚它能不能拆成这些字段的组合；需要新墨层或新整层特效时，分别去 `filters.js` / `canvas-fx.js` 注册，不要改 `buildScene()` 主干。
@@ -53,11 +54,13 @@
 - 需要「整层墨再画一遍」的效果（套色 `registers`、贴纸描边）走同一条路：`engine.js` 里 `layerShapes` 收集笔画几何，`makeLayer()` 复制一份挂不同滤镜，副本与主笔**共用同一批 mask**，所以写到哪副本跟到哪；`render.js` 里则是先全画进 `ink` 离屏，再 `blitTint()` 染色偏移。不要在滤镜里重复算遮罩。
 - 装饰层（签格框、结构辅助线、集中线、扫描线）必须在 `exportSvgNode()` 里推到终态：框用 `data-reveal` + `data-op`，辅助层用 `data-overlay`；笔尖组用 `class="pen"` 才能被剔除。加新装饰层时别只改屏幕。
 - 笔画数据在运行时按需拉取，仓库内不落地字形文件。
+- 屏幕 Canvas 预览：`SCREEN_DPR_CAP = 1.25`，`SCREEN_OPTS = { background:false, pen:true, fx:true, fast:true }`；浅纸用 `--paper-bg` CSS 变量承载写法纸色，`.paper.is-writing` 再叠纸纹，避免内联 `background` 盖掉纹理。不要把 Canvas 过程预览当选终态，也不要把纸纹重新塞回 Canvas 每帧。
 - 装饰（爱心 / 星星 / 笑脸）是一套独立的路径数据（`js/ornaments.js` 的 `ORNAMENT_PARTS` / `ORNAMENT_SETS`），SVG 与 Canvas 共用同一份 `d`。摆放靠锚点（`top-center / top-left / top-right / over-end / seal-top / right / left / bottom-center`）在 `placeOrnament()` 里算，**画布边界必须把装饰的实际外沿（含 `float` 浮动幅度）算进去**，否则导出会被切边；每帧只改 `opacity` 与 `transform`，不要重建节点。
-- 写法面板按「族」渲染：`renderPresets()` 遍历 `PRESET_GROUPS`，每族一个 `.family`（左侧族名 + 右侧 `.variants` 胶囊）；族名用 `FAMILY_META` 映射成墨色 / 笔触 / 光影 / 质感 / 版面 / 趣味 / 印样，别直接显示数据里的「墨 · 纸」。族是 `grid auto-fit minmax(300px,1fr)`（桌面一列、平板两列、iPad 三列），胶囊小样由 `swatchSvg()` / `swatchVariant()` 出，新增写法要补一种小样，否则胶囊里看不出差别。
+- 写法面板按「族」渲染：`renderPresets()` 遍历 `PRESET_GROUPS`，每族一个 `.family`（左侧族名 + 数量，右侧 `.variants` 三列等宽卡片）；族名用 `FAMILY_META` 映射成墨色 / 笔触 / 光影 / 质感 / 版面 / 趣味 / 印样，别直接显示数据里的「墨 · 纸」。族是 `grid auto-fit minmax(300px,1fr)`（桌面一列、平板两列），卡片统一为「小样 + 名称 + 短标签」，由 `swatchSvg()` / `swatchVariant()` 出小样；新增写法要补一种小样，否则卡片里看不出差别。
+- 写法面板顶部是 `.preset-tools`：`#presetNowName / #presetNowTag` 显示当前写法，`#presetPrev / #presetNext` 按 `PRESETS`（或当前 `familyFilter` 内的子集）循环切换，`#presetCats` 生成分类 chips；`familyFilter` 只控制 `.family[hidden]`，不重建卡片。点击分类、点击卡片、箭头切换、hashchange 都要保持当前卡片可见；筛选条在 961–1180px 的窄右栏和 ≤560px 手机改 4×2；561–960px 用内容宽，1440 桌面单行等分。
 - 构图类开关（长横 / 竖幅）动的是**版式**，字形（连笔 / 线框 / 珠链）动的是**笔骨怎么变成墨**，都不是滤镜：改它们要同时看 `engine.js` 的骨架段与排版段、`render.js` 的 `ribbonItem / wireItem / beadItem / swashItem / underItem` 与 `app.js` 的 `syncPaper()`，三边不同步就会出现「屏幕上有、视频里空」或「纸面被撑变形」。
 - 导出在右栏「导出」分栏：`#pngBtn / #svgBtn / #videoBtn / #copyBtn / #linkBtn` 是四张 `.export-card` 加一条虚线链接按钮，`withBusy()` 统一禁用这一组；`flash()` 只改卡里的 `<b>` 文案再还原，别整块换 DOM。复制图片走 `renderCanvas({background:false})` 取透明底，别再存一份导出逻辑；顶栏 `#goExportBtn` 调 `activateTab('export')` 切栏。
 - 页面是「工作台」版式：`.topbar`（品牌 / 原理 / GitHub / 导出）→ `.app`（左 `.stage-col` / 右 `.panel` 404px）。`body{overflow:hidden}`，`.app` 高度 `calc(100dvh - var(--bar-h))`，两边各自滚动：画案居中、纸 `aspect-ratio:16/9`（竖幅切 `aspect-ratio:var(--ratio)` 且 `height:100%;width:auto`），右栏是四行 grid（compose / tabs / `.panel-body` 滚动 / foot）。`.stage-piece` 必须同时包住 `.paper` 与 `.stage-caption`。加栏位要同时改 `index.html` 的 `#tabs`、`data-pane` 与 `activateTab()`。
-- 三段 Tab 在所有宽度都是同一套 pane 切换（`.pane[data-pane]` + `hidden`，`activateTab(name)`）；注意 CSS 里补了 `[hidden]{display:none}`，否则自定义 `display` 会盖掉 `hidden`。断点分四层：① `max-width:960px` 与 ② `961–1024px 竖屏` 走单列 `.app`（`auto / 1fr`），画案按纸面高度自适应，`--stage-vh` 控制纸高（手机 34dvh、平板 38dvh），操作栏在下、边框改上边框；③ `561–960px` 与 1024 竖屏把写法族排成两列、纸面放宽到 760–880、字形控件限宽 640；④ `max-height:520px` 横屏改左右两栏、藏样例与脚注。`420px` 以下隐藏英文品牌名、写卡片压紧，导出仅在 `340px` 以下才单列。
+- 三段 Tab 在所有宽度都是同一套 pane 切换（`.pane[data-pane]` + `hidden`，`activateTab(name)`）；注意 CSS 里补了 `[hidden]{display:none}`，否则自定义 `display` 会盖掉 `hidden`，写法族也要单独补 `.family[hidden]`。断点分四层：① `max-width:960px` 与 ② `961–1024px 竖屏` 走单列 `.app`（`auto / 1fr`），画案按纸面高度自适应，`--stage-vh` 控制纸高（手机 34dvh、平板 38dvh），操作栏在下、边框改上边框；③ `561–960px` 与 1024 竖屏把写法族排成两列、纸面放宽到 760–880、字形控件限宽 640；④ `max-height:520px` 横屏改左右两栏、藏样例与脚注。`420px` 以下隐藏英文品牌名、写卡片压紧；`360px` 以下写法卡片改两列，导出仅在 `340px` 以下才单列。
 - 新增写法的时长可能改变场景总长：签格画完才盖印，`frameStart` 之后的时间要算进 `duration`，`writeEnd` 只表示「字写完」。
 - 分享链接的 hash 参数是契约（`t` 文字、`s` 预设 id、`lay` 排版、`f` 字形、`v` 笔速、`w` 笔锋、`st` 落款开关、`or` 装饰），改参数名属于破坏性变更；删预设 id 要保留回落。

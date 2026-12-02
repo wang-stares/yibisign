@@ -250,8 +250,6 @@ export function createRenderer(model) {
   const ictx = ink.getContext('2d');
   const mir = document.createElement('canvas');
   const mctx = mir.getContext('2d');
-  const tmp = document.createElement('canvas');
-  const tctx = tmp.getContext('2d');
   let offW = 0, offH = 0;
 
   const strokes = model.strokes.map((s) => ({
@@ -279,7 +277,7 @@ export function createRenderer(model) {
   const glitch = !!model.glitch;
   const extrude = model.extrude || null;
   const registers = model.registers || [];
-  const useOff = doMirror || dry || chalk || material.grain > 0 || material.bleed > 0 || !!extrude || registers.length > 0 || glitch;
+  const useOffBase = doMirror || dry || chalk || !!extrude || registers.length > 0 || glitch;
   const useLoad = material.inkLoad > 0 && !hollow && !preset.bevel && !preset.fill;
   const frameItems = (model.frame ? model.frame.items : []).map((f) => ({
     ...f, path: new Path2D(f.d),
@@ -308,10 +306,15 @@ export function createRenderer(model) {
   const penK = model.penScale || 1;
 
   const field = new ParticleField();
+  const fillCache = new WeakMap();
+  const tintLayers = new Map();
+  const tintFrame = new Map();
   let lastT = -1;
   let lastIndex = -1;
 
-  return function render(canvas, time, { background = true, pen = true, fx = true } = {}) {
+  return function render(canvas, time, { background = true, pen = true, fx = true, fast = false } = {}) {
+    const useOff = useOffBase || (!fast && (material.grain > 0 || material.bleed > 0));
+    tintFrame.clear();
     const W = canvas.width;
     const H = canvas.height;
     const ctx = canvas.getContext('2d');
@@ -330,7 +333,7 @@ export function createRenderer(model) {
     };
 
     if (offW !== W || offH !== H) {
-      for (const cv of [off, ink, mir, tmp]) { cv.width = W; cv.height = H; }
+      for (const cv of [off, ink, mir]) { cv.width = W; cv.height = H; }
       offW = W; offH = H;
     }
 
@@ -377,7 +380,15 @@ export function createRenderer(model) {
       box.x + box.w * gp.x2, box.y + box.h * gp.y2,
     );
     preset.stops.forEach((c, i) => grad.addColorStop(i / Math.max(1, preset.stops.length - 1), c));
-    const paint = model.fill ? makeFillPaint(dst, model.fill, preset.stops[0]) : grad;
+    let paint = grad;
+    if (model.fill) {
+      paint = fillCache.get(dst);
+      if (!paint) {
+        paint = makeFillPaint(dst, model.fill, preset.stops[0]);
+        fillCache.set(dst, paint);
+      }
+    }
+    const glowAmt = fast ? Math.min(preset.glow, 0.35) : preset.glow;
 
     if (useOff || burstPaths || sketchLines) apply(ctx);
 
@@ -503,7 +514,7 @@ export function createRenderer(model) {
         c.restore();
       }
       // 纸墨聚边：在字下垫一圈极淡的深色轮廓，颜色取墨色末段
-      if (material.edge > 0 && !edgeDone) {
+      if (!fast && material.edge > 0 && !edgeDone) {
         edgeDone = true;
         const edgeColor = preset.stops && preset.stops.length ? preset.stops[preset.stops.length - 1] : '#2b2118';
         c.save();
@@ -516,7 +527,7 @@ export function createRenderer(model) {
         c.stroke(full);
         c.restore();
       }
-      if (material.relief > 0 && !reliefDone) {
+      if (!fast && material.relief > 0 && !reliefDone) {
         reliefDone = true;
         c.save();
         c.shadowColor = 'rgba(43, 33, 24, 0.26)';
@@ -594,7 +605,7 @@ export function createRenderer(model) {
     }
 
     // 光绘：整层先垫一层晕开的余晖
-    if (trail && hasFull) {
+    if (trail && hasFull && !fast) {
       dst.save();
       dst.globalAlpha = 0.5;
       if ('filter' in dst) dst.filter = `blur(${Math.max(1, 7 * s * 0.55)}px)`;
@@ -602,10 +613,10 @@ export function createRenderer(model) {
       dst.restore();
     }
 
-    if (preset.glow > 0.02 && hasFull) {
+    if (glowAmt > 0.02 && hasFull && !(fast && useOff)) {
       dst.save();
       dst.shadowColor = glowColor;
-      dst.shadowBlur = preset.glow * 26 * s;
+      dst.shadowBlur = glowAmt * 26 * s;
       paintBody(dst);
       dst.restore();
     }
@@ -699,7 +710,7 @@ export function createRenderer(model) {
       const { st, p } = active;
 
       // 光绘的拖尾：同一条笔骨，落后半拍的虚线
-      if (trail) {
+      if (trail && !fast) {
         octx.setTransform(1, 0, 0, 1, 0, 0);
         octx.clearRect(0, 0, W, H);
         apply(octx);
@@ -722,10 +733,10 @@ export function createRenderer(model) {
       maskDash(octx, st, p);
 
       dst.setTransform(1, 0, 0, 1, 0, 0);
-      if (preset.glow > 0.02) {
+      if (glowAmt > 0.02 && !(fast && useOff)) {
         dst.save();
         dst.shadowColor = glowColor;
-        dst.shadowBlur = preset.glow * 26 * s;
+        dst.shadowBlur = glowAmt * 26 * s;
         dst.drawImage(off, 0, 0);
         dst.restore();
       }
@@ -745,7 +756,7 @@ export function createRenderer(model) {
       paintRun(octx, r, paint, head);
       maskGradient(octx, head);
 
-      if (trail) {
+      if (trail && !fast) {
         const back = r.start * 0.9 + 26;
         const th = head - back;
         // 拖尾：同一段文字往左压一段，再蒙一层更靠后的软边渐变
@@ -779,11 +790,11 @@ export function createRenderer(model) {
     if (useOff) {
       if (dry) eraseDry(ictx);
       if (chalk) eraseChalk(ictx);
-      if (material.grain > 0) grainInk(ictx);
+      if (!fast && material.grain > 0) grainInk(ictx);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      runCanvasPost('under', { ctx, ink, W, H, model, material, s, blitTint });
+      runCanvasPost('under', { ctx, ink, W, H, model, material, s, blitTint, fast });
       ctx.drawImage(ink, 0, 0);
-      runCanvasPost('over', { ctx, ink, W, H, model, material, s, oy, blitTint });
+      runCanvasPost('over', { ctx, ink, W, H, model, material, s, oy, blitTint, fast });
       apply(ctx);
     }
 
@@ -865,7 +876,7 @@ export function createRenderer(model) {
     }
 
     // —— 故障：扫描线 ——
-    if (glitch) {
+    if (glitch && !fast) {
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = ctx.createPattern(scanTile, 'repeat');
@@ -932,16 +943,30 @@ export function createRenderer(model) {
     if (fx && model.ornaments && model.ornaments.length) drawOrnaments(ctx, time);
 
     function blitTint(color, dx, dy, alpha) {
-      tctx.setTransform(1, 0, 0, 1, 0, 0);
-      tctx.clearRect(0, 0, W, H);
-      tctx.drawImage(ink, 0, 0);
-      tctx.globalCompositeOperation = 'source-in';
-      tctx.fillStyle = color;
-      tctx.fillRect(0, 0, W, H);
-      tctx.globalCompositeOperation = 'source-over';
+      let layer = tintFrame.get(color);
+      if (!layer) {
+        layer = tintLayers.get(color);
+        if (!layer) {
+          layer = document.createElement('canvas');
+          tintLayers.set(color, layer);
+        }
+        if (layer.width !== W || layer.height !== H) {
+          layer.width = W;
+          layer.height = H;
+        }
+        const lc = layer.getContext('2d');
+        lc.setTransform(1, 0, 0, 1, 0, 0);
+        lc.clearRect(0, 0, W, H);
+        lc.drawImage(ink, 0, 0);
+        lc.globalCompositeOperation = 'source-in';
+        lc.fillStyle = color;
+        lc.fillRect(0, 0, W, H);
+        lc.globalCompositeOperation = 'source-over';
+        tintFrame.set(color, layer);
+      }
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.drawImage(tmp, dx, dy);
+      ctx.drawImage(layer, dx, dy);
       ctx.restore();
     }
 

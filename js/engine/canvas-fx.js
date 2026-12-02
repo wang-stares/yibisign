@@ -23,7 +23,7 @@ const fx = (id, stage, when, apply) => registerCanvasPost({ id, stage, when, app
 /* 长影 / 套色：同一张墨层的偏移副本，垫在正稿下面 */
 fx('echoes', 'under',
   (model) => !!model.extrude || (model.preset.registers || []).length > 0,
-  ({ ctx, model, s, blitTint }) => {
+  ({ ctx, model, s, blitTint, fast }) => {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const ex = model.extrude;
     if (ex) {
@@ -31,8 +31,10 @@ fx('echoes', 'under',
         blitTint(ex.color, i * ex.size * s, i * ex.size * s, 1);
       }
     }
-    for (const reg of model.preset.registers || []) {
-      blitTint(reg.color, reg.dx * s, reg.dy * s, reg.opacity);
+    if (!fast) {
+      for (const reg of model.preset.registers || []) {
+        blitTint(reg.color, reg.dx * s, reg.dy * s, reg.opacity);
+      }
     }
   });
 
@@ -54,18 +56,16 @@ fx('glitch', 'over',
   ({ ctx, ink, W, model, s, oy }) => {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (const b of model.glitchBands) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, oy + b.y * s, W, b.h * s);
-      ctx.clip();
-      ctx.drawImage(ink, b.dx * s, 0);
-      ctx.restore();
+      const y = oy + b.y * s;
+      const h = b.h * s;
+      ctx.drawImage(ink, 0, y, W, h, b.dx * s, y, W, h);
     }
   });
 
 export function runCanvasPost(stage, env) {
   for (const effect of CANVAS_POST_EFFECTS) {
     if (effect.stage !== stage) continue;
+    if (env.fast && effect.id === 'bleed') continue;
     if (effect.when && !effect.when(env.model, env.material)) continue;
     effect.apply(env);
   }
