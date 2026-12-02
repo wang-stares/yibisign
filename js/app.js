@@ -94,6 +94,7 @@ function swatchVariant(p) {
   if (p.ornamentSet === 'heart') return 'heart';
   if (p.ornamentSet === 'star') return 'star';
   if (p.ornamentSet === 'smile') return 'smile';
+  if (p.trace) return 'trace';
   if (p.mode === 'hollow') return 'hollow';
   if (p.particles > 0) return 'dots';
   if (p.splash > 0) return 'splash';
@@ -149,7 +150,12 @@ function swatchSvg(p) {
     </g>`;
   }
 
-  if (v === 'halftone' || v === 'hatch') {
+  if (v === 'trace') {
+    body = `<path d="${SWATCH_PATH}" fill="none" stroke="url(#sg-${p.id})" stroke-width="1.1"
+        stroke-linecap="round" stroke-linejoin="round"/>`
+      + `<path d="${SWATCH_PATH}" fill="none" stroke="${p.accent}" stroke-width="1.1"
+        stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1.2 4.2" opacity=".7"/>`;
+  } else if (v === 'halftone' || v === 'hatch') {
     body = `<path d="${SWATCH_PATH}" fill="url(#fp-${p.id})" stroke="url(#fp-${p.id})"
       stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/>`;
   } else if (v === 'sticker') {
@@ -261,7 +267,7 @@ const FAMILY_META = {
   '光 · 影': ['光影', '霓虹与辉光'],
   '质 · 感': ['质感', '金箔、浮雕、水影'],
   '版 · 面': ['版面', '框线与结构'],
-  '趣 · 玩': ['趣味', '星屑、彩纸与错位'],
+  '趣 · 玩': ['趣味', '星屑、彩纸、粉笔、字帖与荧光笔'],
   '印 · 样': ['印样', '网点、排线、贴纸'],
 };
 
@@ -283,7 +289,7 @@ function choosePreset(p) {
   build();
 }
 
-/** 写法按「同一类」收成七族：每族一行标题，族内变体并排，21 种不再铺成一片 */
+/** 写法按「同一类」收成七族：每族一行标题，族内变体并排，25 种不再铺成一片 */
 function renderPresets() {
   const host = $('#presets');
   if (!host) return;

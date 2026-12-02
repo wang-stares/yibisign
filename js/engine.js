@@ -16,11 +16,13 @@
  */
 import { isCJK, loadChars } from './hanzi.js';
 import { ORNAMENT_PARTS, ORNAMENT_SETS } from './ornaments.js';
+import { NS, XLINK, el, useEl, round, rng } from './engine/dom.js';
+import { compilePreset, PRESET_SCHEMA } from './engine/schema.js';
+import { materialFor, buildFiberPattern } from './engine/material.js';
+import { buildFilter } from './engine/filters.js';
 
 export const EM = 1024;        // 汉字数据设计尺寸
 export const BASELINE = 900;   // 数据坐标里的基线（y 轴向上）
-const NS = 'http://www.w3.org/2000/svg';
-const XLINK = 'http://www.w3.org/1999/xlink';
 
 const LATIN_SIZE = 1024 * 0.94;
 export const REVEAL_BAND = 150; // 笔骨遮罩的宽度（数据单位）
@@ -30,21 +32,6 @@ const TRAIL_LAG = 0.34;        // 光绘拖尾落后笔尖的进度
 const MIRROR_DEPTH = 258;      // 倒影在纸面下延伸多深
 
 /* ---------------- 小工具 ---------------- */
-
-function el(name, attrs) {
-  const node = document.createElementNS(NS, name);
-  if (attrs) {
-    for (const k in attrs) node.setAttribute(k, attrs[k]);
-  }
-  return node;
-}
-
-function useEl(href, attrs) {
-  const node = el('use', attrs);
-  node.setAttribute('href', href);
-  node.setAttributeNS(XLINK, 'xlink:href', href);
-  return node;
-}
 
 /**
  * 把路径数据从「数据坐标（y 向上）」搬到「屏幕坐标（y 向下）」：
@@ -118,8 +105,6 @@ export function transformPath(d, tx, ty) {
   return out.join(' ').replace(/\s+/g, ' ').trim();
 }
 
-const round = (n) => Math.round(n * 100) / 100;
-
 /** 折线路径 + 累计长度 */
 function polyline(points) {
   if (!points.length) return { d: '', len: 0, cum: [0] };
@@ -181,25 +166,52 @@ function group(text) {
   return items;
 }
 
+/** 单笔的墨量：短笔、转折多的笔更吃墨，长笔收得快、稍干 */
+function strokeLoad(pts, len, seq) {
+  const n = pts.length;
+  let turn = 0;
+  for (let i = 1; i < n - 1; i++) {
+    const ax = pts[i][0] - pts[i - 1][0];
+    const ay = pts[i][1] - pts[i - 1][1];
+    const bx = pts[i + 1][0] - pts[i][0];
+    const by = pts[i + 1][1] - pts[i][1];
+    const la = Math.hypot(ax, ay) || 1;
+    const lb = Math.hypot(bx, by) || 1;
+    const cos = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb)));
+    turn += Math.acos(cos);
+  }
+  const curve = n > 2 ? turn / (n - 2) : 0;
+  const short = Math.max(0, 1 - len / 900);
+  const speed = Math.min(1, len / 2400);
+  const jitter = (rng(seq * 131 + 17)() - 0.5) * 0.08;
+  const order = Math.min(0.12, seq * 0.004);
+  return Math.min(1, Math.max(0.66, 0.84 + short * 0.13 + Math.min(0.09, curve * 0.1) - speed * 0.05 - order + jitter));
+}
+
 /* ---------------- 场景构建 ---------------- */
 
-export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight = 0, speed = 1, charMap = new Map(), seal = false, ornament = null }) {
+export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'pen', weight = 0, speed = 1, charMap = new Map(), seal = false, ornament = null }) {
+  const preset = compilePreset(rawPreset);
   // 笔锋只往「粗」加：汉字墨形是字形轮廓本身，减细会让笔画破洞
   const bold = Math.max(0, preset.weight + (weight - 9) * 1.5);
   const items = group(text);
+  const material = preset.material || materialFor(preset);
   const font = preset.latinFont;
-  const hollow = preset.mode === 'hollow';
-  const trail = preset.trail > 0;
-  const mirror = preset.mirror > 0;
+  // 派生能力统一从 caps 取；主流程不再逐个猜字段
+  const hollow = preset.caps.hollow;
+  const trace = preset.caps.trace;
+  const trail = preset.caps.trail;
+  const mirror = preset.caps.mirror;
   const dry = preset.dry > 0;
-  const frame = preset.frame > 0;
-  const sketch = preset.sketch > 0;
-  const comic = preset.comic > 0;
-  const glitch = preset.glitch > 0;
+  const chalk = !!preset.chalk;
+  const frame = preset.caps.frame;
+  const sketch = preset.caps.sketch;
+  const comic = preset.caps.comic;
+  const glitch = preset.caps.glitch;
   const extrude = preset.extrude || null;
   const registers = preset.registers || [];
   const fillMode = preset.fill ? preset.fill.type : null;
-  const sticker = !!preset.sticker;
+  const sticker = preset.caps.sticker;
   const tilt = preset.tilt || 0;
   const band = preset.band || null;
   // 字形是与写法正交的一层：同一份笔骨，能换成连笔、线框或珠链
@@ -420,7 +432,7 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
   defs.appendChild(grad);
 
   // 墨韵滤镜：毛边 + 飞白 + 打光 + 辉光
-  defs.appendChild(buildFilter(preset));
+  defs.appendChild(buildFilter(preset, material));
 
   if (extrude) defs.appendChild(buildExtrudeFilter(extrude));
   registers.forEach((r, i) => defs.appendChild(buildRegFilter(`reg-${i}`, r)));
@@ -429,6 +441,7 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
   if (sticker) defs.appendChild(buildStickerFilter());
   if (comic) defs.appendChild(buildDotPattern());
   if (glitch) defs.appendChild(buildScanPattern());
+  if (material.fiber > 0) defs.appendChild(buildFiberPattern(material));
 
   if (trail) {
     const tf = el('filter', {
@@ -439,6 +452,27 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
     defs.appendChild(tf);
   }
 
+  // 纸纤维：很淡的一层短纤维，垫在墨与格线下面
+  if (material.fiber > 0) {
+    svg.appendChild(el('rect', {
+      x: round(box.x), y: round(box.y), width: round(box.w), height: round(box.h),
+      fill: 'url(#paper-fiber)', opacity: String(material.fiber),
+    }));
+  }
+
+  // 描红：整幅铺一层很淡的米字格，像字帖的纸
+  if (trace) {
+    const grid = el('g', { stroke: '#b23b2e', 'stroke-width': '1.1', opacity: '.13', 'data-grid': '1' });
+    const step = 150;
+    for (let x = box.x; x <= box.x + box.w; x += step) {
+      grid.appendChild(el('line', { x1: String(round(x)), y1: String(round(box.y)), x2: String(round(x)), y2: String(round(box.y + box.h)) }));
+    }
+    for (let y = box.y; y <= box.y + box.h; y += step) {
+      grid.appendChild(el('line', { x1: String(round(box.x)), y1: String(round(y)), x2: String(round(box.x + box.w)), y2: String(round(y)) }));
+    }
+    svg.appendChild(grid);
+  }
+
   // —— 5. 笔画 ——
   const trailGroup = trail ? el('g', { filter: 'url(#trail-fx)', opacity: '0.72' }) : null;
   if (trailGroup) svg.appendChild(trailGroup);
@@ -446,6 +480,7 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
   const inkGroup = el('g', { filter: 'url(#ink-fx)', id: 'ink-layer' });
   const layerShapes = [];   // 墨层的几何副本，供套色 / 长影 / 故障复用同一批遮罩
   const sketchFront = sketchSpec ? el('g', { opacity: '0', 'data-overlay': '1' }) : null;
+  const traceGroup = trace ? el('g', { 'data-trace': '1' }) : null;
   const strokes = [];
   const latinRuns = [];
   const medians = el('g', {});
@@ -557,16 +592,30 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
           }));
         }
 
+        const load = strokeLoad(pts, len, seq);
+        const loadBold = material.inkLoad ? Math.max(0, (load - 0.62) * 4.4) : 0;
+        const loadAlpha = material.inkLoad ? 0.62 + load * 0.38 : 1;
         const inkAttrs = {
           d: outline,
           fill: inkFill,
           stroke: inkStroke,
-          'stroke-width': round(hollow ? 5 : Math.max(0, bold)),
+          'stroke-width': round(hollow ? 5 : Math.max(0, bold) + loadBold),
           'stroke-linejoin': 'round',
           mask: `url(#mk-${strokeId})`,
         };
+        if (material.inkLoad) {
+          inkAttrs['fill-opacity'] = String(round(loadAlpha));
+          inkAttrs['stroke-opacity'] = String(round(loadAlpha));
+        }
         inkGroup.appendChild(el('path', inkAttrs));
         layerShapes.push({ tag: 'path', attrs: inkAttrs });
+        if (traceGroup) {
+          traceGroup.appendChild(el('path', {
+            d: md, fill: 'none', stroke: preset.accent || '#b23b2e', 'stroke-width': '4.5',
+            'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+            'stroke-dasharray': '4 10', 'stroke-opacity': '.85',
+          }));
+        }
         const nodePair = [];
         if (sketchFront) {
           for (const pt of [pts[0], pts[pts.length - 1]]) {
@@ -583,9 +632,9 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
           seq: seq++,
           charIndex: laid.indexOf(item),
           d: outline,
-          len, pts, cum, reveal, trailReveal, dashLen: len,
+          len, pts, cum, reveal, trailReveal, dashLen: len, load, loadAlpha, loadBold,
           nodes: nodePair.length ? nodePair : null,
-          dur: 0.035 + len * 0.00022,
+          dur: (0.035 + len * 0.00022) * (1.14 - load * 0.18),
         });
         strokeId++;
       });
@@ -921,6 +970,13 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
           node: mnode, fill: fillNode, d: dLine, fillD: dFill, len, width: Math.round(w),
           dur: Math.max(1.6, len * 0.00016),
         };
+        if (traceGroup) {
+          traceGroup.appendChild(el('path', {
+            d: dLine, fill: 'none', stroke: preset.accent || '#b23b2e', 'stroke-width': '4.5',
+            'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+            'stroke-dasharray': '4 10', 'stroke-opacity': '.85',
+          }));
+        }
         skelNode = mnode;
         skelDur = ribbon.dur;
       } else if (wire) {
@@ -1131,6 +1187,7 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
 
   svg.appendChild(medians);
   svg.appendChild(inkGroup);
+  if (traceGroup) svg.appendChild(traceGroup);
   if (sticker) {
     // 白边刀模：同一批几何加粗描白，垫在墨下面，再整体投影
     const sil = el('g', { filter: 'url(#sticker-fx)' });
@@ -1653,7 +1710,7 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
     seal: sealSpec,
     // 给 Canvas 渲染器（视频导出）用的同一份几何
     model: {
-      box, preset, layout, bold, duration, writeEnd, baseline: BASELINE,
+      box, preset, layout, bold, duration, writeEnd, baseline: BASELINE, engine: 3, schema: PRESET_SCHEMA, caps: preset.caps,
       strokes, runs: latinRuns, seal: sealSpec, hollow, trail, mirror,
       mirrorAxis: contentBottom, sealAt, penScale,
       form,
@@ -1670,7 +1727,7 @@ export function buildScene({ text, preset, layout = 'flow', form = 'pen', weight
       underline: underNode
         ? { d: underNode.getAttribute('d'), len: underLen, t0: underT0, dur: underDur, width: 15 }
         : null,
-      dry, glitch, tilt, sticker, fill: preset.fill || null,
+      material, dry, chalk, glitch, tilt, sticker, trace, traceColor: preset.accent || '#b23b2e', fill: preset.fill || null,
       ornaments: ornaments.map((o) => ({
         kind: o.kind, x: o.x, y: o.y, size: o.size, rot: o.rot,
         t0: o.t0, float: o.float || 0, twinkle: o.twinkle || 0,
@@ -2007,106 +2064,7 @@ function buildStickerFilter() {
   return f;
 }
 
-function buildFilter(preset) {
-  const f = el('filter', {
-    id: 'ink-fx',
-    x: '-25%', y: '-25%', width: '150%', height: '150%',
-    'color-interpolation-filters': 'sRGB',
-  });
-
-  if (preset.rough > 0.01) {
-    f.appendChild(el('feTurbulence', {
-      type: 'fractalNoise',
-      baseFrequency: '0.011 0.016',
-      numOctaves: '3',
-      seed: '17',
-      result: 'noise',
-    }));
-    f.appendChild(el('feDisplacementMap', {
-      in: 'SourceGraphic',
-      in2: 'noise',
-      scale: String(round(preset.rough * 3.2)),
-      xChannelSelector: 'R',
-      yChannelSelector: 'G',
-      result: 'ink',
-    }));
-  } else {
-    f.appendChild(el('feOffset', { in: 'SourceGraphic', dx: '0', dy: '0', result: 'ink' }));
-  }
-
-  // 枯笔：一笔拉长的噪声把墨吃掉一部分，纸上留下飞白
-  let lit = 'ink';
-  if (preset.dry > 0) {
-    f.appendChild(el('feTurbulence', {
-      type: 'fractalNoise',
-      baseFrequency: '0.0065 0.072',
-      numOctaves: '4',
-      seed: '41',
-      result: 'dryN',
-    }));
-    f.appendChild(el('feColorMatrix', {
-      in: 'dryN',
-      type: 'matrix',
-      values: '0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 3.4 -1.12',
-      result: 'dryA',
-    }));
-    f.appendChild(el('feComposite', {
-      in: 'ink', in2: 'dryA', operator: 'in', result: 'dry',
-    }));
-    lit = 'dry';
-  }
-
-  // 浮雕 / 金属：用 specular lighting 给墨面打一盏斜光，
-  // 亮面留在左上、暗面沉在右下，字就有了厚度。
-  if (preset.bevel > 0 || preset.specular > 0) {
-    const isBevel = preset.bevel > 0;
-    f.appendChild(el('feGaussianBlur', {
-      in: 'ink', stdDeviation: isBevel ? '10' : '5', result: 'bump',
-    }));
-    const spec = el('feSpecularLighting', {
-      in: 'bump',
-      surfaceScale: isBevel ? '9' : '4.5',
-      specularConstant: isBevel ? '1.15' : '0.95',
-      specularExponent: isBevel ? '13' : '38',
-      'lighting-color': '#ffffff',
-      result: 'spec',
-    });
-    spec.appendChild(el('feDistantLight', {
-      azimuth: '236', elevation: isBevel ? '44' : '58',
-    }));
-    f.appendChild(spec);
-    f.appendChild(el('feComposite', { in: 'spec', in2: 'ink', operator: 'in', result: 'specIn' }));
-    f.appendChild(el('feComposite', {
-      in: 'ink', in2: 'specIn', operator: 'arithmetic',
-      k1: '0', k2: '1', k3: isBevel ? '0.8' : '0.6', k4: '0',
-      result: 'lit',
-    }));
-    lit = 'lit';
-    if (isBevel) {
-      f.appendChild(el('feDropShadow', {
-        in: 'lit', dx: '1', dy: '8', stdDeviation: '9',
-        'flood-color': '#4a4234', 'flood-opacity': '0.5', result: 'lit',
-      }));
-    }
-  }
-
-  if (preset.glow > 0.01) {
-    f.appendChild(el('feGaussianBlur', {
-      in: lit, stdDeviation: String(round(preset.glow * 7)), result: 'glow1',
-    }));
-    f.appendChild(el('feGaussianBlur', {
-      in: lit, stdDeviation: String(round(preset.glow * 22)), result: 'glow2',
-    }));
-    const merge = el('feMerge', {});
-    merge.appendChild(el('feMergeNode', { in: 'glow2' }));
-    merge.appendChild(el('feMergeNode', { in: 'glow1' }));
-    merge.appendChild(el('feMergeNode', { in: 'glow1' }));
-    merge.appendChild(el('feMergeNode', { in: lit }));
-    f.appendChild(merge);
-  }
-  return f;
-}
-
+/** 纸纤维：一层很淡的短纤维，屏幕与导出共用 */
 /* ---------------- 落款 ---------------- */
 
 /**
@@ -2183,17 +2141,6 @@ function buildSealFilter() {
 
 
 /* ---------------- 版式装饰几何 ---------------- */
-
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 function hex2rgb(hex) {
   const h = hex.replace('#', '');

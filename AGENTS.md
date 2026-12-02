@@ -15,15 +15,29 @@
 
 ## 技术约定
 
+- **引擎 v3 模块：** `js/engine/` 是底层，不要把这些实现塞回 `engine.js`。
+  - `dom.js`：`NS / XLINK / el / useEl / round / rng`；确定性随机统一从这里出。
+  - `schema.js`：`PRESET_SCHEMA = 3`、`DEFAULTS`、`compilePreset(raw)`、`deriveCaps(p)`。`buildScene()` 第一步必须 `compilePreset()`，后面只读编译后的字段与 `preset.caps`；新增预设字段先补 `DEFAULTS` 与 `deriveCaps`，不要在主流程里写 `if (preset.xxx)` 猜默认值。
+  - `material.js`：`materialFor(preset)` 与 `buildFiberPattern()`；纸墨参数只在这里定，SVG 与 Canvas 共用。
+  - `filters.js`：SVG 墨层滤镜有序注册表 `FILTER_EFFECTS`，每项 `{ id, when, apply }`；新增滤镜用 `registerFilterEffect()`，`buildFilter(preset, material)` 只负责建 `<filter>` 与按顺序执行。
+  - `canvas-fx.js`：Canvas 整层后处理注册表 `CANVAS_POST_EFFECTS`，分 `under / over`；新增视频特效用 `registerCanvasPost()`，`render.js` 只调 `runCanvasPost(stage, env)`。
 - 渲染分两套，共享同一份几何（`engine.js` 产出的 `model`）：
   - `engine.js` → SVG，负责屏幕显示（滤镜毛边、渐变、辉光）；
   - `render.js` → Canvas，负责视频导出（快，且可精确控制帧）。
 - 改书写效果时两套都要同步，否则「看到的」和「导出的」会不一致。
 - 骨架字形（连笔 / 线框 / 珠链 / 艺术签）没有逐笔 `strokes`，笔尖坐标只在 `skelNode` 分支里算；算完必须写回 `state.point / state.index`，粒子层与笔尖都读它，只设 `activePoint` 不够。
 - 粒子（星尘 / 泼墨）只有一份物理：`particles.js` 的 `ParticleField`，`app.js` 画成 SVG `<circle>`、`render.js` 画到 Canvas，不要各写一套。
-- 一种写法 = 一组效果字段（`mode / bevel / specular / dry / trail / particles / splash / mirror / frame / sketch / comic / registers / extrude / glitch / fill / sticker / tilt / band / confetti / gradient / ornamentSet`），在 `presets.js` 里声明；engine 与 render 都按字段决定怎么画，**不按 id 写分支**。要加新写法，先想清楚它能不能拆成这些字段的组合。
+- 一种写法 = 一组效果字段（`mode / bevel / specular / dry / chalk / trail / particles / splash / mirror / frame / sketch / comic / registers / extrude / glitch / fill / sticker / tilt / band / confetti / trace / gradient / ornamentSet`），在 `presets.js` 里声明；`compilePreset()` 会补默认值并派生 `caps`，engine 与 render 都按字段 / `caps` 决定怎么画，**不按 id 写分支**。要加新写法，先想清楚它能不能拆成这些字段的组合；需要新墨层或新整层特效时，分别去 `filters.js` / `canvas-fx.js` 注册，不要改 `buildScene()` 主干。
   - `fill: {type:'dots'|'hatch', size, r, gap, width, angle}` —— 把墨色从渐变换成图案，SVG 走 `pattern`，Canvas 走 `makeFillPaint()`（4 倍分辨率 + `setTransform` 补偿），两边疏密必须一致。
   - `sticker: 1` —— 同一批笔画再画一层白色加粗描边垫在下面，再整体投影。
+  - `chalk: 1` —— 墨层再乘一层细颗粒噪声，擦出白垩的干涩；Canvas 用 `chalkTile` 做同样的擦除。
+  - `materialFor(preset)` —— 纸墨层，不写进预设：按纸色 / 图案 / 浮雕 / 枯笔 / `clean` 算出 `grain / bleed / fiber / relief / edge / inkLoad`，SVG 与 Canvas 共用。浅纸默认 `grain .16 / bleed .2 / fiber .065`，深色纸 `fiber .045`；深色纸、图案填充、浮雕 / 水影、枯笔 / 粉笔把墨粒和渗边归零，只留纸纤维，别为了「统一」把发光、网点与飞白打碎。
+  - `clean: 1` —— 素白专用：纸面不铺纤维，字不吃聚边、落影和逐笔压，保住纯白细笔的干净；要加新的「干净」写法先看是否也该走这个开关，不要按 id 写分支。
+  - `paper: 'board'` —— 深绿黑板纸，CSS 在 `.paper[data-paper="board"]` 铺底纹；`materialFor` 把它当深色纸，只留一点纸纤维，别把粉笔颗粒冲掉。
+  - 逐笔压：`inkLoad: 1` 时 engine 给每一笔算 `load`、`loadAlpha = .62 + load * .38`、`loadBold = max(0, (load - .62) * 4.4)`；SVG 写进 `fill-opacity / stroke-opacity / stroke-width`，Canvas 读同一组 `loadAlpha / loadBold`，不要自己另算一套。
+  - 聚边与落影：`edge: 1` 对应 SVG 的 `feMorphology + feComposite` 墨环与 Canvas 字下轮廓；`relief: 1` 对应 SVG `feDropShadow` 与 Canvas 落影。两边都补，别只做屏幕。
+  - `trace: 1` —— 在墨层之上补一条虚线笔骨（`traceGroup` / Canvas 的 median 虚线），并铺一层淡红字帖格线；屏幕与导出共用。
+  - `band: { color, opacity, cover, tilt }` —— 高亮：字后垫一条荧光笔色条，`buildScene()` 按幅面与 `cover` 算矩形，屏幕按书写进度拉长，Canvas 画同一条圆角矩形；`band` 预设不参与逐笔压（`caps.loadable` 为 false）。
   - `tilt: -2.6` —— 整幅绕画布中心旋转的度数，`box` 要预留 `tiltPad`，否则四角会被切。
   - `ornamentSet: 'heart'|'star'|'smile'` —— 装饰方案名，数据在 `js/ornaments.js`，写法只声明用哪一套。
 - **字形与排版是两条独立于写法的轴**（`presets.js` 的 `FORMS`：`pen / link / wire / bead / art / under / ring / slant`；`LAYOUTS`：`flow / swash / vertical`），分别由 `buildScene({ form, layout })` 收进来，**不要**把它们做成预设卡片。

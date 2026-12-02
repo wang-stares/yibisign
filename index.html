@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>一笔签 · 创意签名生成器</title>
-<meta name="description" content="输入名字，挑一种写法、字形与排版，让签名按真实笔顺在纸上写完。二十一种写法归七族、族内选变体，八种字形（原笔、连笔、线框、珠链，加艺术签、回锋、环抱、斜飞），三种排版可任意叠加，导出 PNG、SVG 与书写视频。">
+<meta name="description" content="输入名字，挑一种写法、字形与排版，让签名按真实笔顺在纸上写完。二十五种写法归七族、族内选变体，八种字形（原笔、连笔、线框、珠链，加艺术签、回锋、环抱、斜飞），三种排版可任意叠加，导出 PNG、SVG 与书写视频。">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#f4efe4">
 <meta property="og:title" content="一笔签 · 创意签名生成器">
@@ -90,7 +90,7 @@
       <!-- ===== 分栏：写法 ===== -->
       <section class="pane" id="panePresets" data-pane="presets">
         <div class="families" id="presets"></div>
-        <p class="pane-note">七类二十一种，族里选变体；字形、排版与装饰在「字形」里叠。</p>
+        <p class="pane-note">七类二十五种，族里选变体；字形、排版与装饰在「字形」里叠。</p>
       </section>
 
       <!-- ===== 分栏：字形 ===== -->
@@ -182,7 +182,7 @@
     </div>
 
     <footer class="panel-foot">
-      <span id="verText">v1.14.0</span>
+      <span id="verText">v1.15.0</span>
       <span class="dot" aria-hidden="true">·</span>
       <a href="https://github.com/skishore/makemeahanzi" target="_blank" rel="noopener">Make Me a Hanzi</a>
       <span class="dot" aria-hidden="true">·</span>
@@ -205,8 +205,9 @@
     </article>
     <article>
       <span class="num">02</span>
-      <h3>二十一种写法 · 八种字形</h3>
-      <p>写法换的是墨：枯笔飞白、双钩中空、浮雕迎光、光绘余晖、签格围框、星尘粒子、礼花彩纸、故障错位、网点、排线、贴纸。字形换的是字怎么长出来：原笔、连笔、线框、珠链，再加艺术签、回锋、环抱、斜飞。横排、长横、竖幅三种排版叠在任意写法上。</p>
+      <h3>二十五种写法 · 八种字形</h3>
+      <p>写法换的是墨：枯笔飞白、双钩中空、浮雕迎光、光绘余晖、签格围框、星尘粒子、礼花彩纸、故障错位、粉笔白垩、剪纸刀刻、描红字帖、荧光笔划线、网点、排线、贴纸。字形换的是字怎么长出来：原笔、连笔、线框、珠链，再加艺术签、回锋、环抱、斜飞。横排、长横、竖幅三种排版叠在任意写法上。所有写法共用一层纸墨：纸纤维、墨粒、渗边与逐笔笔压，字下有极轻的聚边和落影；屏幕和导出的视频是同一张纸。</p>
+      <p>写法不再堆在一条主流程里：每种写法先经预设 schema 编译，材质、SVG 滤镜与 Canvas 后处理各走一层注册表。加新写法或新特效时，声明预设、注册对应钩子即可，不必重写整条渲染链。</p>
     </article>
     <article>
       <span class="num">03</span>

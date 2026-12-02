@@ -190,6 +190,14 @@ a { color: inherit; }
     0 20px 60px -30px rgba(0, 0, 0, .9);
 }
 .paper[data-paper="dark"]::after { opacity: .28; mix-blend-mode: screen; }
+.paper[data-paper="board"] {
+  background: radial-gradient(120% 100% at 20% 0%, #2b3d34 0%, #22312b 55%, #18231f 100%);
+  border-color: rgba(255, 255, 255, .08);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .06) inset,
+    0 20px 60px -30px rgba(0, 0, 0, .9);
+}
+.paper[data-paper="board"]::after { opacity: .32; mix-blend-mode: screen; }
 .paper[data-paper="plain"] { background: #ffffff; border-color: rgba(23, 20, 15, .1); }
 .paper[data-paper="plain"]::after { display: none; }
 

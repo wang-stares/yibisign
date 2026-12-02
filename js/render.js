@@ -12,6 +12,7 @@
  */
 import { REVEAL_BAND } from './engine.js';
 import { ParticleField } from './particles.js';
+import { runCanvasPost } from './engine/canvas-fx.js';
 import { ORNAMENT_PARTS } from './ornaments.js';
 
 const ease = (t) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, t)));
@@ -96,6 +97,99 @@ const dryTile = (() => {
   return c;
 })();
 
+/** 粉笔颗粒：细小的白点，擦掉一点墨 */
+const chalkTile = (() => {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const g = c.getContext('2d');
+  let a = 7 ^ 0x9e3779b9;
+  const rnd = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(a ^ (a >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = 0; i < 5200; i++) {
+    const x = rnd() * S;
+    const y = rnd() * S;
+    const r = 0.4 + rnd() * 1.6;
+    g.fillStyle = `rgba(255,255,255,${(0.25 + rnd() * 0.6).toFixed(3)})`;
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  return c;
+})();
+
+/** 纸纤维：屏幕与导出共用的一层短纤维 */
+function makeFiberTile(tone) {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const g = c.getContext('2d');
+  let a = 19 ^ 0x9e3779b9;
+  const rnd = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(a ^ (a >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = 0; i < 320; i++) {
+    const x = rnd() * S;
+    const y = rnd() * S;
+    const len = 5 + rnd() * 32;
+    const ang = rnd() * Math.PI;
+    g.strokeStyle = tone;
+    g.globalAlpha = 0.08 + rnd() * 0.16;
+    g.lineWidth = 0.5 + rnd() * 0.8;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(x, y);
+    g.quadraticCurveTo(
+      x + Math.cos(ang) * len * 0.5,
+      y + Math.sin(ang) * len * 0.18,
+      x + Math.cos(ang) * len,
+      y + Math.sin(ang) * len * 0.35,
+    );
+    g.stroke();
+  }
+  return c;
+}
+const fiberLight = makeFiberTile('#6b5a43');
+const fiberDark = makeFiberTile('#ffffff');
+
+/** 纸墨颗粒：纸色小点，压在墨层上形成沉淀 */
+function makeGrainTile(color) {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const g = c.getContext('2d');
+  let a = 5 ^ 0x9e3779b9;
+  const rnd = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(a ^ (a >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  g.fillStyle = color;
+  for (let i = 0; i < 9000; i++) {
+    const x = rnd() * S;
+    const y = rnd() * S;
+    g.globalAlpha = 0.12 + rnd() * 0.5;
+    g.beginPath();
+    g.arc(x, y, 0.8 + rnd() * 2.8, 0, Math.PI * 2);
+    g.fill();
+  }
+  return c;
+}
+
 /** 网点纸 */
 const dotTile = (() => {
   const c = document.createElement('canvas');
@@ -164,6 +258,9 @@ export function createRenderer(model) {
     seq: s.seq, t0: s.t0, dur: s.dur, len: s.len, cum: s.cum, pts: s.pts,
     path: new Path2D(s.d),
     median: medianPath(s.pts),
+    load: s.load == null ? 1 : s.load,
+    loadAlpha: s.loadAlpha == null ? 1 : s.loadAlpha,
+    loadBold: s.loadBold == null ? 0 : s.loadBold,
   }));
 
   const runs = model.runs.map((r) => ({
@@ -172,14 +269,18 @@ export function createRenderer(model) {
   }));
 
   const { box, preset, bold } = model;
+  const material = model.material || { grain: 0, bleed: 0, fiber: 0, dark: false };
+  const grainTile = material.grain > 0 ? makeGrainTile(preset.bg) : null;
   const hollow = !!model.hollow;
   const trail = !!model.trail;
   const doMirror = !!model.mirror;
   const dry = !!model.dry;
+  const chalk = !!model.chalk;
   const glitch = !!model.glitch;
   const extrude = model.extrude || null;
   const registers = model.registers || [];
-  const useOff = doMirror || dry || !!extrude || registers.length > 0 || glitch;
+  const useOff = doMirror || dry || chalk || material.grain > 0 || material.bleed > 0 || !!extrude || registers.length > 0 || glitch;
+  const useLoad = material.inkLoad > 0 && !hollow && !preset.bevel && !preset.fill;
   const frameItems = (model.frame ? model.frame.items : []).map((f) => ({
     ...f, path: new Path2D(f.d),
   }));
@@ -238,6 +339,28 @@ export function createRenderer(model) {
     if (background) {
       ctx.fillStyle = preset.bg;
       ctx.fillRect(0, 0, W, H);
+      if (material.fiber > 0) {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = material.fiber;
+        ctx.fillStyle = ctx.createPattern(material.dark ? fiberDark : fiberLight, 'repeat');
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
+    }
+
+    // 描红：淡淡的米字格，像字帖纸
+    if (model.trace) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(178, 59, 46, 0.13)';
+      ctx.lineWidth = 1.1;
+      for (let x = box.x; x <= box.x + box.w; x += 150) {
+        ctx.beginPath(); ctx.moveTo(x, box.y); ctx.lineTo(x, box.y + box.h); ctx.stroke();
+      }
+      for (let y = box.y; y <= box.y + box.h; y += 150) {
+        ctx.beginPath(); ctx.moveTo(box.x, y); ctx.lineTo(box.x + box.w, y); ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // 水影 / 枯笔 / 长影 / 套色 / 故障都要先拿到整层墨，才能二次处理
@@ -359,6 +482,8 @@ export function createRenderer(model) {
     }
 
     let silDone = false;
+    let reliefDone = false;
+    let edgeDone = false;
     const paintBody = (c) => {
       if (!hasFull) return;
       // 贴纸：白色刀模边 + 投影，垫在墨下面
@@ -377,11 +502,52 @@ export function createRenderer(model) {
         c.stroke(full);
         c.restore();
       }
+      // 纸墨聚边：在字下垫一圈极淡的深色轮廓，颜色取墨色末段
+      if (material.edge > 0 && !edgeDone) {
+        edgeDone = true;
+        const edgeColor = preset.stops && preset.stops.length ? preset.stops[preset.stops.length - 1] : '#2b2118';
+        c.save();
+        c.globalAlpha = 0.3;
+        c.fillStyle = edgeColor;
+        c.strokeStyle = edgeColor;
+        c.lineWidth = 3.2;
+        c.lineJoin = 'round';
+        c.fill(full, 'nonzero');
+        c.stroke(full);
+        c.restore();
+      }
+      if (material.relief > 0 && !reliefDone) {
+        reliefDone = true;
+        c.save();
+        c.shadowColor = 'rgba(43, 33, 24, 0.26)';
+        c.shadowBlur = 1.3 * s;
+        c.shadowOffsetX = 0.8 * s;
+        c.shadowOffsetY = 1.5 * s;
+        c.fillStyle = 'rgba(0, 0, 0, 0.01)';
+        c.fill(full, 'nonzero');
+        c.restore();
+      }
       if (hollow) {
         c.strokeStyle = paint;
         c.lineWidth = 5;
         c.lineJoin = 'round';
         c.stroke(full);
+        return;
+      }
+      if (useLoad) {
+        const base = c.globalAlpha;
+        for (const st of strokes) {
+          if (progress(time, st.t0, st.dur) < 1) continue;
+          c.globalAlpha = base * st.loadAlpha;
+          c.fillStyle = paint;
+          c.fill(st.path, 'nonzero');
+          c.strokeStyle = paint;
+          c.lineWidth = Math.max(0, bold) + st.loadBold;
+          c.lineJoin = 'round';
+          c.lineCap = 'round';
+          c.stroke(st.path);
+        }
+        c.globalAlpha = base;
         return;
       }
       // 浮雕：往左上抹一层高光、右下压一层暗面，字面才有厚度
@@ -612,27 +778,27 @@ export function createRenderer(model) {
     // —— 离屏墨层的二次处理：飞白 / 长影 / 套色 / 故障切片 ——
     if (useOff) {
       if (dry) eraseDry(ictx);
+      if (chalk) eraseChalk(ictx);
+      if (material.grain > 0) grainInk(ictx);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      if (extrude) {
-        for (let i = extrude.steps; i >= 1; i--) {
-          blitTint(extrude.color, i * extrude.size * s, i * extrude.size * s, 1);
-        }
-      }
-      for (const reg of registers) {
-        blitTint(reg.color, reg.dx * s, reg.dy * s, reg.opacity);
-      }
+      runCanvasPost('under', { ctx, ink, W, H, model, material, s, blitTint });
       ctx.drawImage(ink, 0, 0);
-      if (glitch) {
-        for (const b of glitchBands) {
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(0, oy + b.y * s, W, b.h * s);
-          ctx.clip();
-          ctx.drawImage(ink, b.dx * s, 0);
-          ctx.restore();
-        }
-      }
+      runCanvasPost('over', { ctx, ink, W, H, model, material, s, oy, blitTint });
       apply(ctx);
+    }
+
+    // 趣味：描红的虚线笔骨压在红字上，像字帖里的笔路
+    if (model.trace) {
+      ctx.save();
+      ctx.strokeStyle = model.traceColor || '#7a1e13';
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      ctx.setLineDash([4, 10]);
+      ctx.globalAlpha = 0.85;
+      for (const st of strokes) ctx.stroke(st.median);
+      if (ribbonItem) ctx.stroke(ribbonItem.line);
+      ctx.setLineDash([]);
+      ctx.restore();
     }
 
     // —— 水影：把墨层倒映到纸面下 ——
@@ -779,12 +945,32 @@ export function createRenderer(model) {
       ctx.restore();
     }
 
+    function grainInk(c) {
+      c.save();
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.globalCompositeOperation = 'source-atop';
+      c.fillStyle = c.createPattern(grainTile, 'repeat');
+      c.globalAlpha = Math.min(0.06, material.grain * 0.3);
+      c.fillRect(0, 0, W, H);
+      c.restore();
+    }
+
+    function eraseChalk(c) {
+      c.save();
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.globalCompositeOperation = 'destination-out';
+      c.fillStyle = c.createPattern(chalkTile, 'repeat');
+      c.globalAlpha = 0.45;
+      c.fillRect(0, 0, W, H);
+      c.restore();
+    }
+
     function eraseDry(c) {
       c.save();
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.globalCompositeOperation = 'destination-out';
       c.fillStyle = c.createPattern(dryTile, 'repeat');
-      c.globalAlpha = 0.82;
+      c.globalAlpha = 0.82 * Math.min(1, model.dry);
       c.fillRect(0, 0, W, H);
       c.restore();
     }
@@ -797,7 +983,7 @@ export function createRenderer(model) {
 
     function paintActive(c, st, g, alpha) {
       c.save();
-      c.globalAlpha = alpha;
+      c.globalAlpha = useLoad ? alpha * st.loadAlpha : alpha;
       if (hollow) {
         c.strokeStyle = g;
         c.lineWidth = 5;
@@ -806,9 +992,9 @@ export function createRenderer(model) {
       } else {
         c.fillStyle = g;
         c.fill(st.path);
-        if (bold > 0) {
+        if (bold > 0 || useLoad) {
           c.strokeStyle = g;
-          c.lineWidth = bold;
+          c.lineWidth = Math.max(0, bold) + (useLoad ? st.loadBold : 0);
           c.lineJoin = 'round';
           c.lineCap = 'round';
           c.stroke(st.path);

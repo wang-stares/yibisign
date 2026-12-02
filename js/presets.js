@@ -22,8 +22,16 @@
  *   tilt      —— 整幅微倾
  *   band      —— 高亮：字写过去就有一条荧光笔压在字后
  *   confetti  —— 礼花：写完从名字周围炸开一把彩纸
+ *   chalk     —— 粉笔：细颗粒噪声擦出白垩的干涩
+ *   trace     —— 描红：字帖格线 + 压在墨上的虚线笔路
+ *   paper     —— 纸型：light / dark / plain / board
+ *   clean     —— 素白专用：不铺纤维、不吃聚边落影与逐笔压
  *   ornamentSet —— 写完浮上来的装饰：爱心 / 星星 / 笑脸
- * 参数在 engine.js / render.js 里各实现一次（SVG 与 Canvas），共用同一份几何。
+ *
+ * 这些字段都可以缺省：buildScene() 会先走 js/engine/schema.js 的
+ * compilePreset() 补默认值、派生 caps 与 material；engine.js / render.js
+ * 只读编译后的字段。需要新墨层滤镜去 js/engine/filters.js 注册，需要新的
+ * Canvas 整层后处理去 js/engine/canvas-fx.js 注册，不要改主渲染流程。
  */
 
 export const PRESETS = [
@@ -67,6 +75,7 @@ export const PRESETS = [
     glow: 0,
     rough: 0.3,
     weight: -4,
+    clean: 1,
     latinFont: '"Great Vibes", "Snell Roundhand", cursive',
     accent: '#b03b28',
   },
@@ -310,6 +319,69 @@ export const PRESETS = [
     ],
     latinFont: '"Caveat", "Bradley Hand", cursive',
     accent: '#9ff2ff',
+  },
+
+  {
+    id: 'chalk',
+    name: '粉笔',
+    tag: '黑板 · 白垩',
+    group: '趣 · 玩',
+    paper: 'board',
+    bg: '#22312b',
+    stops: ['#f6f2e6', '#d8d0bb', '#ffffff'],
+    glow: 0.16,
+    rough: 3.0,
+    weight: 3,
+    chalk: 1,
+    latinFont: '"Caveat", "Bradley Hand", cursive',
+    accent: '#f6f2e6',
+  },
+  {
+    id: 'papercut',
+    name: '剪纸',
+    tag: '红纸 · 刀刻',
+    group: '趣 · 玩',
+    paper: 'light',
+    bg: '#f7efe4',
+    stops: ['#c23b2e', '#8e1f16'],
+    glow: 0.02,
+    rough: 0.45,
+    weight: 9,
+    extrude: { steps: 7, size: 4, color: '#dfc6a4' },
+    tilt: -1.2,
+    latinFont: '"Great Vibes", "Snell Roundhand", cursive',
+    accent: '#c23b2e',
+  },
+  {
+    id: 'trace',
+    name: '描红',
+    tag: '红摹 · 虚线',
+    group: '趣 · 玩',
+    paper: 'light',
+    bg: '#fbf4e6',
+    stops: ['#dd9585', '#c9725f'],
+    glow: 0.04,
+    rough: 0.8,
+    weight: 2.4,
+    trace: 1,
+    latinFont: '"Caveat", "Bradley Hand", cursive',
+    accent: '#7a1e13',
+  },
+
+  {
+    id: 'highlight',
+    name: '高亮',
+    tag: '荧光 · 划重点',
+    group: '趣 · 玩',
+    paper: 'light',
+    bg: '#fbf7ea',
+    stops: ['#2a2722', '#171411'],
+    glow: 0.02,
+    rough: 0.7,
+    weight: 2.4,
+    band: { color: '#efd27a', opacity: 0.6, cover: 0.62, tilt: -1.2 },
+    latinFont: '"Caveat", "Bradley Hand", cursive',
+    accent: '#b58a1f',
   },
 
   /* ---------------- 印 · 样 ---------------- */
