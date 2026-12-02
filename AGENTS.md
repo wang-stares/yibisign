@@ -26,7 +26,7 @@
   - `render.js` → Canvas，负责视频导出，以及屏幕播放时的书写过程（`fast` 模式，写完即停）；
   - `add ?screen=svg` 可强制屏幕也走原 SVG 动画，仅作诊断，不参与分享链接。
 - 屏幕播放时 Canvas 只负责过程，终态必须回到 SVG：`.paper.is-writing` 隐藏 `#sign`、显示 `.paper-canvas`；`endPreview()` 移除类后 SVG 接管。改书写效果时 SVG 终态、Canvas 屏幕过程、Canvas 视频三处都要同步，否则「看到的」和「导出的」会不一致。
-- 骨架字形（连笔 / 线框 / 珠链 / 艺术签）没有逐笔 `strokes`，笔尖坐标只在 `skelNode` 分支里算；算完必须写回 `state.point / state.index`，粒子层与笔尖都读它，只设 `activePoint` 不够。
+- 骨架字形（连笔 / 游丝 / 线框 / 珠链 / 艺术签族）没有逐笔 `strokes`，笔尖坐标只在 `skelNode` 分支里算；算完必须写回 `state.point / state.index`，粒子层与笔尖都读它，只设 `activePoint` 不够。
 - 粒子（星尘 / 泼墨）只有一份物理：`particles.js` 的 `ParticleField`，`app.js` 画成 SVG `<circle>`、`render.js` 画到 Canvas，不要各写一套。
 - 一种写法 = 一组效果字段（`mode / bevel / specular / dry / chalk / trail / particles / splash / mirror / frame / sketch / comic / registers / extrude / glitch / fill / sticker / tilt / band / confetti / trace / gradient / ornamentSet`），在 `presets.js` 里声明；`compilePreset()` 会补默认值并派生 `caps`，engine 与 render 都按字段 / `caps` 决定怎么画，**不按 id 写分支**。要加新写法，先想清楚它能不能拆成这些字段的组合；需要新墨层或新整层特效时，分别去 `filters.js` / `canvas-fx.js` 注册，不要改 `buildScene()` 主干。
   - `fill: {type:'dots'|'hatch', size, r, gap, width, angle}` —— 把墨色从渐变换成图案，SVG 走 `pattern`，Canvas 走 `makeFillPaint()`（4 倍分辨率 + `setTransform` 补偿），两边疏密必须一致。
@@ -41,13 +41,14 @@
   - `band: { color, opacity, cover, tilt }` —— 高亮：字后垫一条荧光笔色条，`buildScene()` 按幅面与 `cover` 算矩形，屏幕按书写进度拉长，Canvas 画同一条圆角矩形；`band` 预设不参与逐笔压（`caps.loadable` 为 false）。
   - `tilt: -2.6` —— 整幅绕画布中心旋转的度数，`box` 要预留 `tiltPad`，否则四角会被切。
   - `ornamentSet: 'heart'|'star'|'smile'` —— 装饰方案名，数据在 `js/ornaments.js`，写法只声明用哪一套。
-- **字形与排版是两条独立于写法的轴**（`presets.js` 的 `FORMS`：`pen / link / wire / bead / art / under / ring / slant`；`LAYOUTS`：`flow / swash / vertical`），分别由 `buildScene({ form, layout })` 收进来，**不要**把它们做成预设卡片。
-  - 字形换的是「字怎么长出来」，三种非原笔形态共用同一批笔骨：`skeletonStrokes` 收集每一笔 median，`joinSkeleton()` 接成一串（笔间插一段二次贝塞尔弧当牵丝，牵丝点第 3 位 `hair=0.22`），`smoothSkeleton()` 再过几遍滑动平均。`ribbonSamples` / `ribbonOutline` 必须保留并插值这个 `hair`，否则牵丝会跟笔画一样粗。
+- **字形与排版是两条独立于写法的轴**（`presets.js` 的 `FORMS`：`pen / link / silk / wire / bead / art / streamer / coil / loop / under / ring / slant`；`LAYOUTS`：`flow / swash / vertical`），分别由 `buildScene({ form, layout })` 收进来，**不要**把它们做成预设卡片。
+  - 字形换的是「字怎么长出来」，所有骨架形态共用同一批笔骨：`skeletonStrokes` 收集每一笔 median，`joinSkeleton()` 接成一串（笔间插一段二次贝塞尔弧当牵丝，牵丝点第 3 位 `hair=0.22`），`smoothSkeleton()` 再过几遍滑动平均。`ribbonSamples` / `ribbonOutline` 必须保留并插值这个 `hair`，否则牵丝会跟笔画一样粗。
   - `link` —— 连笔：`ribbonOutline` 生成带宽度的丝带，`#ribbon-mask` 虚线遮罩按长度显露，末尾加一条收笔横；丝带用写法的 `inkPaint` 并 push 进 `layerShapes`，贴纸刀模 / 长影 / 套色才带得上它。
+  - `silk` —— 游丝：与 `link` 共用同一条 ribbon，但线宽从 36 收到 18，并在 `ribbonSamples` 之后接一缕逐渐变细的尾线；Canvas 仍只读 `model.ribbon`，不需要新几何。
   - `wire` —— 线框：同一根粗线先糊实心，再用 `#wire-hole` 遮罩挖掉内腔（**不要**用「外描墨 + 内描纸色」，自交处管壁会被挖断），外层再套 `#wire-mask` 做进度；双钩叠线框时管壁按 `hollow` 收细。
   - `bead` —— 珠链：`stroke-dasharray="0 gap"` 的圆头虚线当珠子，`#bead-mask` 做进度；`strokeCount` 骨架形态都按 1 笔算。
-  - `art / under / ring / slant` —— 四种艺术签收法，共用一套骨架（`ART_TUNE` 定字号节奏，`artFlourish` 按 `artKind` 分叉起笔与收笔，`artTransform` 做整体压拢/斜挑）。
-  - `art` —— 艺术签：在 `link` 那条丝带的基础上多两步——收集笔骨时按字做大小与重心错落（`hanziItems` 里第几个决定缩放），成形后用 `artFlourish()` 在两端补「起笔回环」与「收锋长尾」（`crSamples()` 是 Catmull-Rom 取点）。两端伸到字外，`box` 在 `art` 时会额外让出 `bx0 -430 / by1 +330 / bx1 +760`，删了就会被切边；朱印在 `art` 时改挂框内右下沿。
+  - `art / streamer / coil / loop / under / ring / slant` —— 七种艺术签收法，共用一套骨架（`ART_TUNE` 定字号节奏，`artFlourish` 按 `artKind` 分叉起笔与收笔，`artTransform` 做整体压拢/斜挑）；`streamer` 是起伏长带、`coil` 是一圈半螺旋、`loop` 是双环起笔加小回环，新增收笔都要同步扩 `box`。
+  - `art` —— 艺术签：在 `link` 那条丝带的基础上多两步——收集笔骨时按字做大小与重心错落（`hanziItems` 里第几个决定缩放），成形后用 `artFlourish()` 在两端补「起笔回环」与「收锋长尾」（`crSamples()` 是 Catmull-Rom 取点）。两端伸到字外，`box` 在 `art` 时会额外让出 `bx0 -430 / by1 +330 / bx1 +760`，删了就会被切边；朱印在 `art` 时改挂框内右下沿；`streamer / coil / loop` 收笔占右下，印改到右上，`silk` 也把印让到右上。
   - `render.js` 的 `wireItem / beadItem` 与 SVG 同源：线框走离屏 `destination-out` 挖空 + `destination-in` 进度，珠链走 `source-in` 换色 + 圆头虚线。
   - `swash` —— 长横：先画一道贯通全幅的长弧（挂在墨层之前、位于字下面），`swashLead` 把这 0.56 秒加到所有笔画的起点上。
   - `vertical` —— 竖幅：版心改纵列，字按 `item.w * 1.04` 依次下移，`totalW` 收成一个字宽；全为汉字时才竖排，含西文自动回到横排；`app.js` 按 `box` 的长宽比把纸面切成竖的（`--ratio`）。
@@ -58,7 +59,7 @@
 - 装饰（爱心 / 星星 / 笑脸）是一套独立的路径数据（`js/ornaments.js` 的 `ORNAMENT_PARTS` / `ORNAMENT_SETS`），SVG 与 Canvas 共用同一份 `d`。摆放靠锚点（`top-center / top-left / top-right / over-end / seal-top / right / left / bottom-center`）在 `placeOrnament()` 里算，**画布边界必须把装饰的实际外沿（含 `float` 浮动幅度）算进去**，否则导出会被切边；每帧只改 `opacity` 与 `transform`，不要重建节点。
 - 写法面板按「族」渲染：`renderPresets()` 遍历 `PRESET_GROUPS`，每族一个 `.family`（左侧族名 + 数量，右侧 `.variants` 三列等宽卡片）；族名用 `FAMILY_META` 映射成墨色 / 笔触 / 光影 / 质感 / 版面 / 趣味 / 印样，别直接显示数据里的「墨 · 纸」。族是 `grid auto-fit minmax(300px,1fr)`（桌面一列、平板两列），卡片统一为「小样 + 名称 + 短标签」，由 `swatchSvg()` / `swatchVariant()` 出小样；新增写法要补一种小样，否则卡片里看不出差别。
 - 写法面板顶部是 `.preset-tools`：`#presetNowName / #presetNowTag` 显示当前写法，`#presetPrev / #presetNext` 按 `PRESETS`（或当前 `familyFilter` 内的子集）循环切换，`#presetCats` 生成分类 chips；`familyFilter` 只控制 `.family[hidden]`，不重建卡片。点击分类、点击卡片、箭头切换、hashchange 都要保持当前卡片可见；筛选条在 961–1180px 的窄右栏和 ≤560px 手机改 4×2；561–960px 用内容宽，1440 桌面单行等分。
-- 构图类开关（长横 / 竖幅）动的是**版式**，字形（连笔 / 线框 / 珠链）动的是**笔骨怎么变成墨**，都不是滤镜：改它们要同时看 `engine.js` 的骨架段与排版段、`render.js` 的 `ribbonItem / wireItem / beadItem / swashItem / underItem` 与 `app.js` 的 `syncPaper()`，三边不同步就会出现「屏幕上有、视频里空」或「纸面被撑变形」。
+- 构图类开关（长横 / 竖幅）动的是**版式**，字形（连笔 / 游丝 / 线框 / 珠链 / 艺术签族）动的是**笔骨怎么变成墨**，都不是滤镜：改它们要同时看 `engine.js` 的骨架段与排版段、`render.js` 的 `ribbonItem / wireItem / beadItem / swashItem / underItem` 与 `app.js` 的 `syncPaper()`，三边不同步就会出现「屏幕上有、视频里空」或「纸面被撑变形」。
 - 导出在右栏「导出」分栏：`#pngBtn / #svgBtn / #videoBtn / #copyBtn / #linkBtn` 是四张 `.export-card` 加一条虚线链接按钮，`withBusy()` 统一禁用这一组；`flash()` 只改卡里的 `<b>` 文案再还原，别整块换 DOM。复制图片走 `renderCanvas({background:false})` 取透明底，别再存一份导出逻辑；顶栏 `#goExportBtn` 调 `activateTab('export')` 切栏。
 - 页面是「工作台」版式：`.topbar`（品牌 / 原理 / GitHub / 导出）→ `.app`（左 `.stage-col` / 右 `.panel` 404px）。`body{overflow:hidden}`，`.app` 高度 `calc(100dvh - var(--bar-h))`，两边各自滚动：画案居中、纸 `aspect-ratio:16/9`（竖幅切 `aspect-ratio:var(--ratio)` 且 `height:100%;width:auto`），右栏是四行 grid（compose / tabs / `.panel-body` 滚动 / foot）。`.stage-piece` 必须同时包住 `.paper` 与 `.stage-caption`。加栏位要同时改 `index.html` 的 `#tabs`、`data-pane` 与 `activateTab()`。
 - 三段 Tab 在所有宽度都是同一套 pane 切换（`.pane[data-pane]` + `hidden`，`activateTab(name)`）；注意 CSS 里补了 `[hidden]{display:none}`，否则自定义 `display` 会盖掉 `hidden`，写法族也要单独补 `.family[hidden]`。断点分四层：① `max-width:960px` 与 ② `961–1024px 竖屏` 走单列 `.app`（`auto / 1fr`），画案按纸面高度自适应，`--stage-vh` 控制纸高（手机 34dvh、平板 38dvh），操作栏在下、边框改上边框；③ `561–960px` 与 1024 竖屏把写法族排成两列、纸面放宽到 760–880、字形控件限宽 640；④ `max-height:520px` 横屏改左右两栏、藏样例与脚注。`420px` 以下隐藏英文品牌名、写卡片压紧；`360px` 以下写法卡片改两列，导出仅在 `340px` 以下才单列。

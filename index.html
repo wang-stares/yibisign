@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>一笔签 · 创意签名生成器</title>
-<meta name="description" content="输入名字，挑一种写法、字形与排版，让签名按真实笔顺在纸上写完。二十五种写法归七族、族内选变体，八种字形（原笔、连笔、线框、珠链，加艺术签、回锋、环抱、斜飞），三种排版可任意叠加，导出 PNG、SVG 与书写视频。">
+<meta name="description" content="输入名字，挑一种写法、字形与排版，让签名按真实笔顺在纸上写完。二十五种写法归七族、族内选变体，十二种字形（原笔、连笔、游丝、线框、珠链，加艺术签、飘带、盘锋、回环、回锋、环抱、斜飞），三种排版可任意叠加，导出 PNG、SVG 与书写视频。">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#f4efe4">
 <meta property="og:title" content="一笔签 · 创意签名生成器">
@@ -81,7 +81,7 @@
 
     <div class="panel-tabs" id="tabs" role="tablist" aria-label="面板分栏">
       <button type="button" role="tab" data-tab="presets" aria-selected="true" aria-controls="panePresets">写法<span class="tab-n">25</span></button>
-      <button type="button" role="tab" data-tab="knobs" aria-selected="false" aria-controls="paneKnobs">字形<span class="tab-n">8</span></button>
+      <button type="button" role="tab" data-tab="knobs" aria-selected="false" aria-controls="paneKnobs">字形<span class="tab-n">12</span></button>
       <button type="button" role="tab" data-tab="export" aria-selected="false" aria-controls="paneExport">导出</button>
     </div>
 
@@ -115,9 +115,10 @@
         <div class="knob" id="formBtn">
           <div class="knob-head"><span>字形</span><small>字怎么长出来</small></div>
           <div class="knob-row"><span class="row-label">基础</span>
-            <div class="chips chips-4">
+            <div class="chips chips-5">
               <button class="chip" type="button" data-form="pen" aria-pressed="true">原笔</button>
               <button class="chip" type="button" data-form="link" aria-pressed="false">连笔</button>
+              <button class="chip" type="button" data-form="silk" aria-pressed="false">游丝</button>
               <button class="chip" type="button" data-form="wire" aria-pressed="false">线框</button>
               <button class="chip" type="button" data-form="bead" aria-pressed="false">珠链</button>
             </div>
@@ -125,6 +126,13 @@
           <div class="knob-row"><span class="row-label">艺术</span>
             <div class="chips chips-4">
               <button class="chip" type="button" data-form="art" aria-pressed="false">艺术签</button>
+              <button class="chip" type="button" data-form="streamer" aria-pressed="false">飘带</button>
+              <button class="chip" type="button" data-form="coil" aria-pressed="false">盘锋</button>
+              <button class="chip" type="button" data-form="loop" aria-pressed="false">回环</button>
+            </div>
+          </div>
+          <div class="knob-row"><span class="row-label">收锋</span>
+            <div class="chips chips-3">
               <button class="chip" type="button" data-form="under" aria-pressed="false">回锋</button>
               <button class="chip" type="button" data-form="ring" aria-pressed="false">环抱</button>
               <button class="chip" type="button" data-form="slant" aria-pressed="false">斜飞</button>
@@ -198,7 +206,7 @@
     </div>
 
     <footer class="panel-foot">
-      <span id="verText">v1.16.0</span>
+      <span id="verText">v1.17.0</span>
       <span class="dot" aria-hidden="true">·</span>
       <a href="https://github.com/skishore/makemeahanzi" target="_blank" rel="noopener">Make Me a Hanzi</a>
       <span class="dot" aria-hidden="true">·</span>
@@ -221,8 +229,8 @@
     </article>
     <article>
       <span class="num">02</span>
-      <h3>二十五种写法 · 八种字形</h3>
-      <p>写法换的是墨：枯笔飞白、双钩中空、浮雕迎光、光绘余晖、签格围框、星尘粒子、礼花彩纸、故障错位、粉笔白垩、剪纸刀刻、描红字帖、荧光笔划线、网点、排线、贴纸。字形换的是字怎么长出来：原笔、连笔、线框、珠链，再加艺术签、回锋、环抱、斜飞。横排、长横、竖幅三种排版叠在任意写法上。所有写法共用一层纸墨：纸纤维、墨粒、渗边与逐笔笔压，字下有极轻的聚边和落影；屏幕和导出的视频是同一张纸。</p>
+      <h3>二十五种写法 · 十二种字形</h3>
+      <p>写法换的是墨：枯笔飞白、双钩中空、浮雕迎光、光绘余晖、签格围框、星尘粒子、礼花彩纸、故障错位、粉笔白垩、剪纸刀刻、描红字帖、荧光笔划线、网点、排线、贴纸。字形换的是字怎么长出来：原笔、连笔、游丝、线框、珠链，再加艺术签、飘带、盘锋、回环、回锋、环抱、斜飞。横排、长横、竖幅三种排版叠在任意写法上。所有写法共用一层纸墨：纸纤维、墨粒、渗边与逐笔笔压，字下有极轻的聚边和落影；屏幕和导出的视频是同一张纸。</p>
       <p>写法不再堆在一条主流程里：每种写法先经预设 schema 编译，材质、SVG 滤镜与 Canvas 后处理各走一层注册表。加新写法或新特效时，声明预设、注册对应钩子即可，不必重写整条渲染链。</p>
     </article>
     <article>

@@ -216,19 +216,24 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
   const band = preset.band || null;
   // 字形是与写法正交的一层：同一份笔骨，能换成连笔、线框或珠链
   const link = form === 'link';
+  const silk = form === 'silk';
   const wire = form === 'wire';
   const bead = form === 'bead';
-  const art = form === 'art' || form === 'under' || form === 'ring' || form === 'slant';
+  const art = form === 'art' || form === 'streamer' || form === 'coil' || form === 'loop'
+    || form === 'under' || form === 'ring' || form === 'slant';
   const artKind = art ? form : null;
   // 每种艺术签的字号节奏：首字多大、往后收到多少、重心错开多少
   const ART_TUNE = {
     art: { big: 1.15, last: 0.95, dy: 18, squeeze: 1, stretch: 1, rot: 0 },
+    streamer: { big: 1.12, last: 0.98, dy: 15, squeeze: 1, stretch: 1.03, rot: 0 },
+    coil: { big: 1.16, last: 0.94, dy: 16, squeeze: 1, stretch: 1, rot: 0 },
+    loop: { big: 1.1, last: 1.0, dy: 12, squeeze: 1, stretch: 1, rot: 0 },
     under: { big: 1.12, last: 1.0, dy: 12, squeeze: 1, stretch: 1, rot: 0 },
     ring: { big: 1.08, last: 1.0, dy: 13, squeeze: 1, stretch: 1, rot: 0 },
     slant: { big: 1.42, last: 0.84, dy: 10, squeeze: 0.9, stretch: 1.1, rot: -12 },
   };
   const artTune = art ? ART_TUNE[artKind] : null;
-  const skeleton = link || wire || bead || art;
+  const skeleton = link || silk || wire || bead || art;
   // 排版：横排 / 长横 / 竖幅
   const swash = layout === 'swash';
   const vertical = layout === 'vertical';
@@ -305,7 +310,7 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
   let bx0 = -pad;
   let by0 = top - pad - (swash ? 96 : 0);
   let bx1 = layoutW + pad;
-  let by1 = bottom + pad + (link ? 150 : 0);
+  let by1 = bottom + pad + (link || silk ? 150 : 0);
   // 艺术签的起笔回环与长尾都伸到字外，边界得先让出来
   if (art) {
     bx0 -= 430;
@@ -330,6 +335,28 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
     bx1 += 200;
     by1 += 360;
   }
+  if (silk) {
+    // 游丝尾巴比连笔多甩出一缕，边界先让出来
+    bx1 += 460;
+    by0 -= 100;
+    by1 += 160;
+  }
+  if (artKind === 'streamer') {
+    // 飘带上下起伏，右边还会多走一段
+    bx1 += 320;
+    by0 -= 140;
+    by1 += 180;
+  }
+  if (artKind === 'coil') {
+    bx1 += 120;
+    by1 += 100;
+  }
+  if (artKind === 'loop') {
+    bx0 -= 120;
+    bx1 += 160;
+    by0 -= 80;
+    by1 += 100;
+  }
   for (const o of ornaments) {
     // 装饰还会上下浮，边界要把浮动的幅度也算进去，否则导出会被切
     const h = o.size * (0.54 + (o.float || 0));
@@ -339,6 +366,11 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
     by1 = Math.max(by1, o.y + h);
   }
   const box = { x: bx0, y: by0, w: bx1 - bx0, h: by1 - by0 };
+  // 游丝的尾线也往右下走，印挪到右上，别压住那一缕线
+  if (silk && sealSpec) {
+    sealSpec.cx = bx1 - 120 - sealSpec.size / 2;
+    sealSpec.cy = by0 + 120 + sealSpec.size / 2;
+  }
   // 艺术签的长尾要一路甩到右下角，印就挪到框内下沿，像签完顺手盖的
   if (art && sealSpec) {
     const padS = 96;
@@ -358,6 +390,11 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
         sealSpec.cx = totalW / 2 + rx0 + 96;
         sealSpec.cy = (top + contentBottom) / 2 + ry0 * 0.36;
       }
+    }
+    if (artKind === 'streamer' || artKind === 'coil' || artKind === 'loop') {
+      // 飘带与盘锋都占右下，印改到右上，避开收笔的走势
+      sealSpec.cx = bx1 - 120 - sealSpec.size / 2;
+      sealSpec.cy = by0 + 120 + sealSpec.size / 2;
     }
   }
 
@@ -788,12 +825,12 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
     const entry = [];
     const withLoop = hanziItems.length > 1 && kind !== 'slant';
     if (withLoop) {
-      const loopScale = kind === 'under' ? 0.8 : (kind === 'ring' ? 0.9 : 1);
+      const loopScale = kind === 'under' ? 0.8 : (kind === 'ring' ? 0.9 : (kind === 'loop' ? 1.06 : 1));
       const loopC = [p0[0] - 118 * k * loopScale, p0[1] - 46 * k * loopScale];
       const R = 136 * k * loopScale;
       const a0 = Math.PI * 0.78;
-      const turns = kind === 'under' ? 1.5 : 1.34;
-      const N = 30;
+      const turns = kind === 'under' ? 1.5 : (kind === 'loop' ? 2.12 : 1.34);
+      const N = kind === 'loop' ? 46 : 30;
       const tl = -0.22;
       for (let i = 0; i <= N; i += 1) {
         const t = i / N;
@@ -873,6 +910,61 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
         const t = i / Math.max(1, tail.length - 1);
         q[2] = Math.min(q[2], 1 - 0.5 * Math.pow(t, 1.5));
       });
+    } else if (kind === 'streamer') {
+      // 飘带：收笔甩出一条上下起伏的长带，末端收成一线
+      tail = crSamples([
+        last,
+        [last[0] + dx * 130 * k, last[1] + dy * 100 * k],
+        [last[0] + 300 * k, last[1] - 140 * k],
+        [last[0] + 500 * k, last[1] + 120 * k],
+        [last[0] + 700 * k, last[1] - 100 * k],
+        [last[0] + 860 * k, last[1] - 36 * k],
+      ], 16);
+      const M = tail.length;
+      tail.forEach((q, i) => {
+        const t = i / Math.max(1, M - 1);
+        q[2] = 1 - 0.7 * Math.pow(t, 1.25);
+      });
+    } else if (kind === 'coil') {
+      // 盘锋：收笔向右下盘成一圈半，锋尖收进螺旋中心
+      const cx = last[0] + 250 * k;
+      const cy = last[1] + 100 * k;
+      const r = 150 * k;
+      const lead = crSamples([
+        last,
+        [last[0] + 100 * k, last[1] + 80 * k],
+        [cx - r, cy + 18 * k],
+      ], 9);
+      const spiral = [];
+      const N = 76;
+      for (let i = 0; i <= N; i += 1) {
+        const t = i / N;
+        const a = Math.PI + 1.62 * Math.PI * 2 * t;
+        const rr = r * (1 - 0.5 * t);
+        spiral.push([
+          cx + Math.cos(a) * rr,
+          cy + Math.sin(a) * rr * 0.8,
+          0.94 * (1 - 0.58 * t),
+        ]);
+      }
+      tail = [...lead, ...spiral];
+    } else if (kind === 'loop') {
+      // 回环：起笔多绕一圈，收笔再回一个小环，整幅像一口气写完
+      // 尾巴要落到字右缘之外，不能绕回最后一字身上
+      const lx = Math.max(last[0], totalW - 160 * k);
+      tail = crSamples([
+        last,
+        [lx + 120 * k, last[1] + 70 * k],
+        [lx + 300 * k, last[1] + 10 * k],
+        [lx + 280 * k, last[1] - 120 * k],
+        [lx + 100 * k, last[1] - 140 * k],
+        [lx + 40 * k, last[1] - 30 * k],
+      ], 12);
+      const M = tail.length;
+      tail.forEach((q, i) => {
+        const t = i / Math.max(1, M - 1);
+        q[2] = 1 - 0.52 * Math.pow(t, 1.2);
+      });
     } else if (kind === 'slant') {
       // 斜飞：收笔一挑而上，末端挑细
       tail = crSamples([
@@ -933,13 +1025,31 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
   let skelDur = 0;
   if (skeleton && skeletonStrokes.length) {
     let sp = ribbonSamples(smoothSkeleton(joinSkeleton(skeletonStrokes, art ? 0.5 : 0.22, art), bead ? 4 : (art ? 3 : 2)));
+    if (silk && sp.length > 1) {
+      // 游丝：在连笔骨架上再接一缕更细的尾线，末端收到几乎看不见
+      const k = Math.min(1.12, Math.max(0.6, totalW / 3150));
+      const last = sp[sp.length - 1];
+      const tail = crSamples([
+        last,
+        [last[0] + 110 * k, last[1] + 34 * k],
+        [last[0] + 250 * k, last[1] - 28 * k],
+        [last[0] + 390 * k, last[1] + 18 * k],
+      ], 12);
+      tail[0] = last;
+      const M = tail.length;
+      tail.forEach((q, i) => {
+        const t = i / Math.max(1, M - 1);
+        q[2] = Math.max(0.06, 0.9 * (1 - t) + 0.05);
+      });
+      sp = [...sp, ...tail.slice(1)];
+    }
     if (art) sp = artTransform(artFlourish(smoothHair(sp, 6)));
     if (sp.length > 1) {
       const dLine = splinePath(sp);
 
-      if (link || art) {
-        // 连笔：整幅只有一条线，线身按行进方向收放，像笔尖落纸再提起
-        const w = (art ? 46 : 36) + Math.max(0, bold) * 0.8;
+      if (link || silk || art) {
+        // 连笔 / 游丝：整幅只有一条线，线身按行进方向收放，像笔尖落纸再提起
+        const w = (silk ? 18 : (art ? 46 : 36)) + Math.max(0, bold) * 0.8;
         const dFill = ribbonOutline(sp, w);
         const rmask = el('mask', {
           id: 'ribbon-mask', maskUnits: 'userSpaceOnUse',
