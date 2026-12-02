@@ -1,6 +1,6 @@
 # 写法面板与屏幕预览
 
-2026-12-03，v1.17.0。记录写法分栏的最终排版、交互和屏幕播放的 Canvas 预览边界，避免后续把面板改回「一族长胶囊」或把 Canvas 过程当成终态。
+2026-12-03，v1.18.0。记录写法分栏的最终排版、交互和屏幕播放的 Canvas 预览边界，避免后续把面板改回「一族长胶囊」或把 Canvas 过程当成终态。
 
 ## 1. 目标
 
@@ -85,3 +85,14 @@
 - 新增四种形态的收笔：`silk` 是细线尾丝，`streamer` 是上下起伏的长带，`coil` 是一圈半螺旋，`loop` 是双环起笔加小回环；四者都只改 `engine.js` 的骨架 / `artFlourish` 几何，最终仍输出 `model.ribbon`，所以 Canvas 屏幕预览、SVG 终态、PNG / SVG / 视频导出共用一套路径。
 - 艺术收笔会伸到字外：`silk` 扩右边与上下，`streamer` 再向右、向上扩，`coil / loop` 扩右下；不扩 `box` 就会在导出时被切。`streamer / coil / loop / silk` 的朱印改到右上，避开收笔。
 - 移动端 390 / 340 下基础五列每枚约 51–61px，两字标签仍可读；实测无横向溢出。
+
+
+## 8. 字形面板（v1.18.0）
+
+- 字形从 12 种扩到 16 种，按书写阶段排成四排：基础 `pen / link / silk / wire / bead` 五列，艺术 `art / streamer / coil / loop` 四列，笔势 `square / tremor / echo / wave` 四列，收锋 `under / ring / slant` 三列。`#formBtn` 的 `.chips-5` 只给基础排用，艺术与笔势用 `.chips-4`，收锋继续 `.chips-3`。
+- 字形 Tab 徽标从 12 改为 16；所有 `[data-form]` 仍由 `FORM_MAP` 校验，`f=` 深链与旧字形保持兼容。
+- `square` 方折先把 `ribbonSamples` 的圆滑骨架用 RDP 压成少量折点，再走 `polylinePath`；`ribbonOutline(..., sharp=true)` 用直线封边，`mask` 与 Canvas 的 `lineCap` 用 `butt`，折角才不被二次曲线磨圆。
+- `tremor` 颤笔与 `wave` 波磔都是在骨架采样之后加确定性位移：前者按点序叠两组正弦细颤，后者沿横向叠一组低频水波；两者不引入随机数，Canvas 与 SVG 的每一帧才能重合。
+- `echo` 双影不是把主笔加粗：主笔之外再生成一份 `w * 0.58` 的淡墨路径，`model.ribbon` 额外带 `echoFill / echoDx / echoDy / echoOpacity / maskWidth / cap`。SVG 先落影再落正笔；Canvas 在 `ribbonItem` 的同一进度里再走一遍，`dst.globalAlpha` 才是第二层的透明度，不能设在离屏 `octx` 上。
+- 双影向右下错开，边界扩 `bx1 += 210`、`by1 += 150`，否则 PNG / SVG 导出的第二层会被裁；`wave` 上下各扩 30，`tremor` 四周各扩 12。朱印仍走默认落款位置，双影的淡影不会盖住印。
+- 移动端 390 / 340 下基础五列每枚约 51–61px，笔势四列每枚约 65–78px；四排实测无横向溢出。

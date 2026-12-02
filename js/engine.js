@@ -217,6 +217,10 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
   // 字形是与写法正交的一层：同一份笔骨，能换成连笔、线框或珠链
   const link = form === 'link';
   const silk = form === 'silk';
+  const square = form === 'square';
+  const tremor = form === 'tremor';
+  const echo = form === 'echo';
+  const wave = form === 'wave';
   const wire = form === 'wire';
   const bead = form === 'bead';
   const art = form === 'art' || form === 'streamer' || form === 'coil' || form === 'loop'
@@ -233,7 +237,7 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
     slant: { big: 1.42, last: 0.84, dy: 10, squeeze: 0.9, stretch: 1.1, rot: -12 },
   };
   const artTune = art ? ART_TUNE[artKind] : null;
-  const skeleton = link || silk || wire || bead || art;
+  const skeleton = link || silk || square || tremor || echo || wave || wire || bead || art;
   // 排版：横排 / 长横 / 竖幅
   const swash = layout === 'swash';
   const vertical = layout === 'vertical';
@@ -356,6 +360,21 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
     bx1 += 160;
     by0 -= 80;
     by1 += 100;
+  }
+  if (echo) {
+    // 双影往右下错开，边界要接住第二层
+    bx1 += 210;
+    by1 += 150;
+  }
+  if (wave) {
+    by0 -= 30;
+    by1 += 30;
+  }
+  if (tremor) {
+    bx0 -= 12;
+    bx1 += 12;
+    by0 -= 12;
+    by1 += 12;
   }
   for (const o of ornaments) {
     // 装饰还会上下浮，边界要把浮动的幅度也算进去，否则导出会被切
@@ -1024,7 +1043,11 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
   let skelNode = null;
   let skelDur = 0;
   if (skeleton && skeletonStrokes.length) {
-    let sp = ribbonSamples(smoothSkeleton(joinSkeleton(skeletonStrokes, art ? 0.5 : 0.22, art), bead ? 4 : (art ? 3 : 2)));
+    const sampleStep = square ? 22 : (bead ? 4 : (art ? 3 : 2));
+    let sp = ribbonSamples(smoothSkeleton(joinSkeleton(skeletonStrokes, art ? 0.5 : 0.22, art), bead ? 4 : (art ? 3 : 2)), sampleStep);
+    if (square) sp = simplifySamples(sp, 8);
+    if (tremor) sp = tremorSamples(sp, 7.5);
+    if (wave) sp = waveSamples(sp, 16);
     if (silk && sp.length > 1) {
       // 游丝：在连笔骨架上再接一缕更细的尾线，末端收到几乎看不见
       const k = Math.min(1.12, Math.max(0.6, totalW / 3150));
@@ -1045,20 +1068,23 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
     }
     if (art) sp = artTransform(artFlourish(smoothHair(sp, 6)));
     if (sp.length > 1) {
-      const dLine = splinePath(sp);
+      const dLine = square ? polylinePath(sp) : splinePath(sp);
 
-      if (link || silk || art) {
-        // 连笔 / 游丝：整幅只有一条线，线身按行进方向收放，像笔尖落纸再提起
-        const w = (silk ? 18 : (art ? 46 : 36)) + Math.max(0, bold) * 0.8;
-        const dFill = ribbonOutline(sp, w);
+      if (link || silk || square || tremor || echo || wave || art) {
+        // 连笔 / 游丝 / 笔势：整幅只有一条线，线身按行进方向收放
+        const w = (silk ? 18 : (square ? 30 : (art ? 46 : 36))) + Math.max(0, bold) * 0.8;
+        // 第二层用同一副骨架，偏移交给渲染层，避免几何与画面各偏移一次
+        const echoFill = echo ? ribbonOutline(sp, w * 0.58, square) : null;
+        const dFill = ribbonOutline(sp, w, square);
+        const maskW = w * 2.2 + (echo ? 205 : 0);
         const rmask = el('mask', {
           id: 'ribbon-mask', maskUnits: 'userSpaceOnUse',
           x: round(bx0 - 40), y: round(by0 - 40),
           width: round(box.w + 80), height: round(box.h + 80),
         });
         const mnode = el('path', {
-          d: dLine, fill: 'none', stroke: '#fff', 'stroke-width': String(round(w * 2.2)),
-          'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+          d: dLine, fill: 'none', stroke: '#fff', 'stroke-width': String(round(maskW)),
+          'stroke-linecap': square ? 'butt' : 'round', 'stroke-linejoin': 'round',
           'stroke-dasharray': '0 1000000', 'stroke-dashoffset': '0',
           'data-reveal': '1',
         });
@@ -1070,6 +1096,17 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
           ? { d: dFill, fill: 'none', stroke: inkPaint, 'stroke-width': '5.5', 'stroke-linejoin': 'round' }
           : { d: dFill, fill: inkPaint };
         const fillNode = el('path', { ...ribbonAttrs, mask: 'url(#ribbon-mask)' });
+        if (echoFill) {
+          // 双影是第二层独立墨迹，不是把主笔加粗；先落影，再落正笔
+          const echoAttrs = hollow
+            ? { d: echoFill, fill: 'none', stroke: inkPaint, 'stroke-width': '5.5', 'stroke-linejoin': 'round' }
+            : { d: echoFill, fill: inkPaint };
+          const echoNode = el('path', {
+            ...echoAttrs, opacity: '0.26', transform: 'translate(82 43)',
+            mask: 'url(#ribbon-mask)',
+          });
+          inkGroup.appendChild(echoNode);
+        }
         inkGroup.appendChild(fillNode);
         layerShapes.push({ tag: 'path', attrs: ribbonAttrs });
 
@@ -1078,6 +1115,8 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
         mnode.setAttribute('stroke-dashoffset', math1(len));
         ribbon = {
           node: mnode, fill: fillNode, d: dLine, fillD: dFill, len, width: Math.round(w),
+          maskWidth: Math.round(maskW), cap: square ? 'butt' : 'round',
+          echoFill, echoDx: 82, echoDy: 43, echoOpacity: 0.26,
           dur: Math.max(1.6, len * 0.00016),
         };
         if (traceGroup) {
@@ -1825,7 +1864,12 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
       mirrorAxis: contentBottom, sealAt, penScale,
       form,
       ribbon: ribbon
-        ? { d: ribbon.d, fillD: ribbon.fillD, len: ribbon.len, dur: ribbon.dur * k, width: ribbon.width }
+        ? {
+          d: ribbon.d, fillD: ribbon.fillD, len: ribbon.len, dur: ribbon.dur * k, width: ribbon.width,
+          maskWidth: ribbon.maskWidth, cap: ribbon.cap,
+          echoFill: ribbon.echoFill, echoDx: ribbon.echoDx, echoDy: ribbon.echoDy,
+          echoOpacity: ribbon.echoOpacity,
+        }
         : null,
       wire: wireSpec
         ? { d: wireSpec.d, len: wireSpec.len, dur: wireSpec.dur * k, width: wireSpec.width, wall: wireSpec.wall }
@@ -2029,7 +2073,7 @@ function ribbonSamples(pts, step = 34) {
 }
 
 /* 粗细随行进变化的一笔：中间实、两头轻，像笔尖落纸与提笔 */
-function ribbonOutline(sp, wMax) {
+function ribbonOutline(sp, wMax, sharp = false) {
   const n = sp.length;
   if (n < 2) return '';
   const left = [];
@@ -2050,19 +2094,96 @@ function ribbonOutline(sp, wMax) {
     right.push([p[0] + ty * w, p[1] - tx * w]);
   }
   let d = `M ${round(left[0][0])} ${round(left[0][1])}`;
-  for (let i = 1; i < n - 1; i += 1) {
-    const p = left[i];
-    const q = left[i + 1];
-    d += ` Q ${round(p[0])} ${round(p[1])} ${round((p[0] + q[0]) / 2)} ${round((p[1] + q[1]) / 2)}`;
+  if (sharp) {
+    // 方折：外沿直接连线，转折才是硬角，不被二次曲线磨圆
+    for (let i = 1; i < n; i += 1) {
+      d += ` L ${round(left[i][0])} ${round(left[i][1])}`;
+    }
+    for (let i = n - 1; i >= 0; i -= 1) {
+      d += ` L ${round(right[i][0])} ${round(right[i][1])}`;
+    }
+  } else {
+    for (let i = 1; i < n - 1; i += 1) {
+      const p = left[i];
+      const q = left[i + 1];
+      d += ` Q ${round(p[0])} ${round(p[1])} ${round((p[0] + q[0]) / 2)} ${round((p[1] + q[1]) / 2)}`;
+    }
+    const le = left[n - 1];
+    d += ` L ${round(le[0])} ${round(le[1])}`;
+    for (let i = n - 1; i > 0; i -= 1) {
+      const p = right[i];
+      const q = right[i - 1];
+      d += ` Q ${round(p[0])} ${round(p[1])} ${round((p[0] + q[0]) / 2)} ${round((p[1] + q[1]) / 2)}`;
+    }
+    d += ` L ${round(right[0][0])} ${round(right[0][1])}`;
   }
-  const le = left[n - 1];
-  d += ` L ${round(le[0])} ${round(le[1])}`;
-  for (let i = n - 1; i > 0; i -= 1) {
-    const p = right[i];
-    const q = right[i - 1];
-    d += ` Q ${round(p[0])} ${round(p[1])} ${round((p[0] + q[0]) / 2)} ${round((p[1] + q[1]) / 2)}`;
+  d += ' Z';
+  return d;
+}
+
+/* 方折：把圆滑骨架压成少量折点，转折才硬，字还是原来的字 */
+function simplifySamples(sp, tol = 8) {
+  if (sp.length < 3) return sp;
+  const segDist = (p, a, b) => {
+    const vx = b[0] - a[0];
+    const vy = b[1] - a[1];
+    const wx = p[0] - a[0];
+    const wy = p[1] - a[1];
+    const len2 = vx * vx + vy * vy;
+    const t = len2 ? Math.max(0, Math.min(1, (wx * vx + wy * vy) / len2)) : 0;
+    const dx = p[0] - (a[0] + t * vx);
+    const dy = p[1] - (a[1] + t * vy);
+    return dx * dx + dy * dy;
+  };
+  const keep = new Uint8Array(sp.length);
+  keep[0] = 1;
+  keep[sp.length - 1] = 1;
+  const stack = [[0, sp.length - 1]];
+  while (stack.length) {
+    const [lo, hi] = stack.pop();
+    let best = -1;
+    let far = tol * tol;
+    for (let i = lo + 1; i < hi; i += 1) {
+      const d = segDist(sp[i], sp[lo], sp[hi]);
+      if (d > far) { far = d; best = i; }
+    }
+    if (best > 0) {
+      keep[best] = 1;
+      stack.push([lo, best], [best, hi]);
+    }
   }
-  d += ` L ${round(right[0][0])} ${round(right[0][1])} Z`;
+  return sp.filter((_, i) => keep[i]);
+}
+
+/* 颤笔：沿骨架加一层有规律的细颤，不是随机噪点，导出才稳定 */
+function tremorSamples(sp, amp = 4) {
+  return sp.map((p, i) => [
+    p[0] + Math.sin(i * 1.73) * amp + Math.sin(i * 0.37) * amp * 0.35,
+    p[1] + Math.cos(i * 1.41) * amp + Math.cos(i * 0.29) * amp * 0.3,
+    p[2] == null ? 1 : p[2],
+  ]);
+}
+
+/* 波磔：整幅沿横向起伏，像水波推着笔走 */
+function waveSamples(sp, amp = 12) {
+  return sp.map((p) => [
+    p[0] + Math.sin(p[1] * 0.02) * 3,
+    p[1] + Math.sin(p[0] * 0.0048) * amp,
+    p[2] == null ? 1 : p[2],
+  ]);
+}
+
+/* 方折用的直线路径，不经过 Catmull-Rom 磨角 */
+function polylinePath(samples) {
+  if (samples.length < 2) return '';
+  let d = `M ${round(samples[0][0])} ${round(samples[0][1])}`;
+  let last = samples[0];
+  for (let i = 1; i < samples.length; i += 1) {
+    const p = samples[i];
+    if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 0.5) continue;
+    d += ` L ${round(p[0])} ${round(p[1])}`;
+    last = p;
+  }
   return d;
 }
 

@@ -286,7 +286,12 @@ export function createRenderer(model) {
   // 型·构：一笔的长线、长横、收笔线，几何与 SVG 侧同一份
   const swashItem = model.swash ? { ...model.swash, path: new Path2D(model.swash.d) } : null;
   const ribbonItem = model.ribbon
-    ? { ...model.ribbon, line: new Path2D(model.ribbon.d), fill: new Path2D(model.ribbon.fillD) }
+    ? {
+      ...model.ribbon,
+      line: new Path2D(model.ribbon.d),
+      fill: new Path2D(model.ribbon.fillD),
+      echoFill: model.ribbon.echoFill ? new Path2D(model.ribbon.echoFill) : null,
+    }
     : null;
   const wireItem = model.wire ? { ...model.wire, path: new Path2D(model.wire.d) } : null;
   const beadItem = model.bead ? { ...model.bead, path: new Path2D(model.bead.d) } : null;
@@ -626,29 +631,40 @@ export function createRenderer(model) {
     if (ribbonItem) {
       const p = progress(time, 0, ribbonItem.dur);
       if (p > 0) {
-        octx.setTransform(1, 0, 0, 1, 0, 0);
-        octx.clearRect(0, 0, W, H);
-        apply(octx);
-        octx.strokeStyle = '#fff';
-        octx.lineWidth = ribbonItem.width * 2.2;
-        octx.lineCap = 'round';
-        octx.lineJoin = 'round';
-        octx.setLineDash([ribbonItem.len, ribbonItem.len]);
-        octx.lineDashOffset = ribbonItem.len * (1 - ease(p));
-        octx.stroke(ribbonItem.line);
-        octx.setLineDash([]);
-        octx.globalCompositeOperation = 'source-in';
-        if (hollow) {
-          octx.strokeStyle = paint;
-          octx.lineWidth = 5.5;
+        const paintRibbon = (path, alpha, dx = 0, dy = 0) => {
+          octx.setTransform(1, 0, 0, 1, 0, 0);
+          octx.clearRect(0, 0, W, H);
+          apply(octx);
+          if (dx || dy) octx.translate(dx, dy);
+          octx.strokeStyle = '#fff';
+          octx.lineWidth = ribbonItem.maskWidth || ribbonItem.width * 2.2;
+          octx.lineCap = ribbonItem.cap || 'round';
           octx.lineJoin = 'round';
-          octx.stroke(ribbonItem.fill);
-        } else {
-          octx.fillStyle = paint;
-          octx.fill(ribbonItem.fill);
+          octx.setLineDash([ribbonItem.len, ribbonItem.len]);
+          octx.lineDashOffset = ribbonItem.len * (1 - ease(p));
+          octx.stroke(ribbonItem.line);
+          octx.setLineDash([]);
+          octx.globalCompositeOperation = 'source-in';
+          if (hollow) {
+            octx.strokeStyle = paint;
+            octx.lineWidth = 5.5;
+            octx.lineJoin = 'round';
+            octx.stroke(path);
+          } else {
+            octx.fillStyle = paint;
+            octx.fill(path);
+          }
+          octx.globalCompositeOperation = 'source-over';
+          const oldAlpha = dst.globalAlpha;
+          dst.globalAlpha = alpha;
+          blit(dst);
+          dst.globalAlpha = oldAlpha;
+        };
+        // 先落影，再落正笔：双影在纸上是一层被主笔压住的淡墨
+        if (ribbonItem.echoFill) {
+          paintRibbon(ribbonItem.echoFill, ribbonItem.echoOpacity || 0.26, ribbonItem.echoDx || 0, ribbonItem.echoDy || 0);
         }
-        octx.globalCompositeOperation = 'source-over';
-        blit(dst);
+        paintRibbon(ribbonItem.fill, 1);
       }
     }
 
