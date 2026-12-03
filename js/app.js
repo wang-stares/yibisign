@@ -10,7 +10,7 @@ const $ = (sel) => document.querySelector(sel);
 const NS = 'http://www.w3.org/2000/svg';
 
 const MAX_LEN = 12;
-const DEFAULT_TEXT = '陈砚清';
+const DEFAULT_TEXT = '抬头望星';
 
 const ASPECTS = [
   { id: 'auto', name: '原幅' },
