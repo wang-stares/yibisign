@@ -126,8 +126,8 @@ export function safeName(text) {
 }
 
 export async function savePng(scene, { scale = 2, maxWidth = 2800, background = true, filename }) {
-  // SVG 光栅化成本随像素数线性上升，控制在 2800px 宽以内既清晰又不至于等太久
-  const s = Math.min(scale, maxWidth / scene.box.w);
+  // 以最长边为上限：9:16 / 1:1 画幅也不会把另一条边撑到失控
+  const s = Math.min(scale, maxWidth / Math.max(scene.box.w, scene.box.h));
   const canvas = await renderCanvas(scene, { scale: s, background });
   const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
   download(blob, filename || `${safeName(scene.text)}.png`);
@@ -178,8 +178,14 @@ export async function recordVideo(scene, { width = 1280, fps = 30, onProgress } 
   const render = createRenderer(model);
   const ratio = model.box.h / model.box.w;
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = Math.max(2, Math.round(width * ratio));
+  // 视频以最长边 1280 为基准：竖幅出 720×1280，横幅仍是 1280×720
+  if (ratio > 1) {
+    canvas.height = width;
+    canvas.width = Math.max(2, Math.round(width / ratio));
+  } else {
+    canvas.width = width;
+    canvas.height = Math.max(2, Math.round(width * ratio));
+  }
 
   const mime = pickMime();
   const stream = canvas.captureStream(fps);

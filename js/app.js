@@ -1,7 +1,7 @@
 import { PRESET_GROUPS, PRESET_MAP, PRESETS, LAYOUTS, LAYOUT_MAP, FORMS, FORM_MAP, SWATCH_PATH } from './presets.js';
 import { buildScene, Player } from './engine.js';
 import { ParticleField } from './particles.js';
-import { loadChars } from './hanzi.js';
+import { loadChars, isCJK } from './hanzi.js';
 import { savePng, saveRenderedPng, saveSvg, recordVideo, renderCanvas } from './exporter.js';
 import { createRenderer } from './render.js';
 import { ORNAMENT_PARTS } from './ornaments.js';
@@ -12,6 +12,15 @@ const NS = 'http://www.w3.org/2000/svg';
 const MAX_LEN = 12;
 const DEFAULT_TEXT = '陈砚清';
 
+const ASPECTS = [
+  { id: 'auto', name: '原幅' },
+  { id: '1:1', name: '1:1' },
+  { id: '4:5', name: '4:5' },
+  { id: '16:9', name: '16:9' },
+  { id: '9:16', name: '9:16' },
+];
+const ASPECT_MAP = Object.fromEntries(ASPECTS.map((a) => [a.id, a]));
+
 const state = {
   text: DEFAULT_TEXT,
   presetId: 'ink',
@@ -19,8 +28,11 @@ const state = {
   form: 'pen',
   speed: 1,
   weight: 9,
+  aspect: 'auto',
   seal: true,
   sealShape: 'square',
+  sealText: '',
+  sealSize: 'medium',
   inscription: '',
   ornament: null,   // null = 跟随写法自带
 };
@@ -63,6 +75,12 @@ function readHash() {
     if (params.get('st') === '0') state.seal = false;
     const ss = params.get('ss');
     if (ss === 'round' || ss === 'square') state.sealShape = ss;
+    const ar = params.get('ar');
+    if (ar && ASPECT_MAP[ar]) state.aspect = ar;
+    const stx = params.get('stx');
+    if (stx) state.sealText = stx.slice(0, 4);
+    const sz = params.get('sz');
+    if (sz === 'small' || sz === 'large') state.sealSize = sz;
     const ins = params.get('ins');
     if (ins) state.inscription = ins.slice(0, 24);
     const or = params.get('or');
@@ -78,6 +96,9 @@ function writeHash() {
   if (state.weight !== 9) params.set('w', String(state.weight));
   if (!state.seal) params.set('st', '0');
   if (state.sealShape === 'round') params.set('ss', 'round');
+  if (state.aspect !== 'auto') params.set('ar', state.aspect);
+  if (state.sealText) params.set('stx', state.sealText);
+  if (state.sealSize !== 'medium') params.set('sz', state.sealSize);
   if (state.inscription) params.set('ins', state.inscription);
   if (state.ornament) params.set('or', state.ornament);
   if (state.layout !== 'flow') params.set('lay', state.layout);
@@ -662,7 +683,10 @@ async function build({ autoplay = true } = {}) {
       text, preset, weight: state.weight, speed: state.speed, charMap,
       seal: state.seal, ornament: state.ornament, layout: state.layout, form: state.form,
       sealShape: state.sealShape,
+      sealText: state.sealText,
+      sealSize: state.sealSize,
       inscription: state.inscription,
+      aspect: state.aspect,
     });
   } catch (err) {
     console.error(err);
@@ -693,11 +717,16 @@ function mount(next) {
   window.__scene = scene;
   const stage = document.querySelector('.stage-col');
   if (stage) {
-    const r = Math.min(0.82, Math.max(0.4, next.box.w / next.box.h));
+    const r = next.aspect === '1:1' ? 1 : Math.min(0.82, Math.max(0.4, next.box.w / next.box.h));
     stage.style.setProperty('--ratio', r.toFixed(3));
-    // 竖幅只有真的竖起来（全是汉字）才换竖纸；混了西文会退回横排
-    stage.dataset.ratio = next.layout === 'vertical' && next.box.h > next.box.w
-      ? 'portrait' : 'landscape';
+    // 方画幅用「按高度撑满」的纸；原幅保持 1.19 的横 / 竖判断
+    if (next.aspect === '1:1') stage.dataset.ratio = 'fit';
+    else if (next.aspect === 'auto') {
+      stage.dataset.ratio = next.layout === 'vertical' && next.box.h > next.box.w
+        ? 'portrait' : 'landscape';
+    } else {
+      stage.dataset.ratio = next.box.h > next.box.w ? 'portrait' : 'landscape';
+    }
   } // 调试用：方便在控制台/自动化里读当前场景
   fx.attach(next.svg, next);
   player = new Player(scene, {
@@ -844,6 +873,22 @@ layBtns.forEach((b) => {
   });
 });
 
+/* ---------------- 画幅（屏幕纸面与导出共用） ---------------- */
+
+const aspectBtns = Array.from(document.querySelectorAll('#aspectBtn .chip'));
+function syncAspectBtn() {
+  aspectBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.aspect === state.aspect)));
+}
+aspectBtns.forEach((b) => {
+  b.addEventListener('click', () => {
+    if (state.aspect === b.dataset.aspect) return;
+    state.aspect = b.dataset.aspect;
+    syncAspectBtn();
+    writeHash();
+    build();
+  });
+});
+
 /* ---------------- 印形与题款 ---------------- */
 
 const sealShapeBtns = Array.from(document.querySelectorAll('#sealShapeBtn .chip'));
@@ -855,6 +900,49 @@ sealShapeBtns.forEach((b) => {
     if (state.sealShape === b.dataset.sealShape) return;
     state.sealShape = b.dataset.sealShape;
     syncSealShapeBtn();
+    writeHash();
+    build();
+  });
+});
+
+const sealTextInput = $('#sealTextInput');
+let sealTextTimer = 0;
+function syncSealTextInput() {
+  sealTextInput.value = state.sealText || '';
+}
+sealTextInput.addEventListener('input', (e) => {
+  state.sealText = [...e.target.value].filter((ch) => isCJK(ch)).slice(0, 4).join('');
+  if (sealTextInput.value !== state.sealText) sealTextInput.value = state.sealText;
+  clearTimeout(sealTextTimer);
+  sealTextTimer = setTimeout(() => {
+    writeHash();
+    build();
+  }, 300);
+});
+sealTextInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    clearTimeout(sealTextTimer);
+    writeHash();
+    build();
+  }
+});
+$('#sealTextDefault').addEventListener('click', () => {
+  state.sealText = '';
+  syncSealTextInput();
+  writeHash();
+  build();
+});
+
+const sealSizeBtns = Array.from(document.querySelectorAll('#sealSizeBtn .chip'));
+function syncSealSizeBtn() {
+  sealSizeBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sealSize === state.sealSize)));
+}
+sealSizeBtns.forEach((b) => {
+  b.addEventListener('click', () => {
+    if (state.sealSize === b.dataset.sealSize) return;
+    state.sealSize = b.dataset.sealSize;
+    syncSealSizeBtn();
     writeHash();
     build();
   });
@@ -916,6 +1004,9 @@ function librarySnapshot() {
     weight: state.weight,
     seal: state.seal,
     sealShape: state.sealShape,
+    sealText: state.sealText,
+    sealSize: state.sealSize,
+    aspect: state.aspect,
     inscription: state.inscription,
     ornament: state.ornament,
   };
@@ -942,7 +1033,25 @@ function writeLibrary(list) {
 }
 
 function libraryKey(item) {
-  return JSON.stringify({ ...item, id: undefined, time: undefined });
+  return JSON.stringify({ ...item, thumb: undefined, id: undefined, time: undefined });
+}
+
+/** 签库缩略图：用 Canvas 渲染器落一张小图，不依赖 SVG 光栅化 */
+function makeLibraryThumb(sc) {
+  try {
+    const model = sc.model;
+    const w = 240;
+    const h = Math.max(32, Math.round(w * model.box.h / model.box.w));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const render = createRenderer(model);
+    render(canvas, model.duration + 0.5, { background: true, pen: false, fx: true, fast: false });
+    return canvas.toDataURL('image/jpeg', 0.72);
+  } catch (err) {
+    console.warn('签库缩略图生成失败', err);
+    return '';
+  }
 }
 
 function renderLibrary() {
@@ -965,8 +1074,25 @@ function renderLibrary() {
     const meta = document.createElement('span');
     const presetName = (PRESET_MAP[item.presetId] || {}).name || '原色';
     const formName = (FORM_MAP[item.form] || {}).name || '原笔';
-    meta.textContent = `${presetName} · ${formName}${item.inscription ? ' · 有题款' : ''}`;
-    open.append(name, meta);
+    const aspectName = item.aspect && item.aspect !== 'auto' ? ` · ${item.aspect}` : '';
+    meta.textContent = `${presetName} · ${formName}${aspectName}${item.inscription ? ' · 有题款' : ''}`;
+
+    let visual;
+    if (item.thumb) {
+      visual = new Image();
+      visual.className = 'library-thumb';
+      visual.alt = '';
+      visual.loading = 'lazy';
+      visual.src = item.thumb;
+    } else {
+      visual = document.createElement('span');
+      visual.className = 'library-mark';
+      visual.textContent = [...item.text][0] || '签';
+    }
+    const copy = document.createElement('span');
+    copy.className = 'library-copy';
+    copy.append(name, meta);
+    open.append(visual, copy);
 
     const del = document.createElement('button');
     del.type = 'button';
@@ -980,12 +1106,19 @@ function renderLibrary() {
   });
 }
 
-function saveCurrentToLibrary() {
-  if (!state.text.trim()) {
+async function saveCurrentToLibrary() {
+  if (!state.text.trim() || !scene) {
     status('先写一幅再收藏');
     return;
   }
-  const item = { ...librarySnapshot(), id: `${Date.now()}`, time: Date.now() };
+  if (busy) return;
+  status('正在收藏…');
+  const item = {
+    ...librarySnapshot(),
+    thumb: makeLibraryThumb(scene),
+    id: `${Date.now()}`,
+    time: Date.now(),
+  };
   const items = readLibrary().filter((x) => libraryKey(x) !== libraryKey(item));
   items.unshift(item);
   if (items.length > LIB_MAX) items.length = LIB_MAX;
@@ -1005,6 +1138,9 @@ function applyLibraryItem(item) {
   state.weight = clamp(Number(item.weight) || 9, 0, 26);
   state.seal = item.seal !== false;
   state.sealShape = item.sealShape === 'round' ? 'round' : 'square';
+  state.sealText = [...String(item.sealText || '')].filter((ch) => isCJK(ch)).slice(0, 4).join('');
+  state.sealSize = item.sealSize === 'small' || item.sealSize === 'large' ? item.sealSize : 'medium';
+  state.aspect = ASPECT_MAP[item.aspect] ? item.aspect : 'auto';
   state.inscription = String(item.inscription || '').slice(0, 24);
   state.ornament = ['none', 'heart', 'star', 'smile'].includes(item.ornament) ? item.ornament : null;
   syncAllControls();
@@ -1015,6 +1151,29 @@ function applyLibraryItem(item) {
 }
 
 $('#saveSignBtn').addEventListener('click', saveCurrentToLibrary);
+
+/* 快捷键只占两个不冲突的组合：空格重放，⌘/Ctrl+S 收藏 */
+document.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || e.repeat) return;
+  const target = e.target instanceof Element ? e.target : null;
+  const typing = target && (target.matches('input, textarea, select') || target.isContentEditable);
+
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    saveCurrentToLibrary();
+    return;
+  }
+  if (typing) return;
+
+  if (e.code === 'Space' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    const interactive = target && target.closest('button, a, summary, [role="button"]');
+    if (interactive) return;
+    e.preventDefault();
+    if (busy || !scene) return;
+    player.play();
+    status(`书写中 · 共 ${scene.strokeCount} 笔 · ${scene.duration.toFixed(1)} 秒`);
+  }
+});
 
 $('#libraryList').addEventListener('click', (e) => {
   const open = e.target.closest('button[data-lib-open]');
@@ -1043,10 +1202,13 @@ function syncAllControls() {
   $('#weightOut').textContent = weightLabel(state.weight);
   syncSealBtn();
   syncSealShapeBtn();
+  syncSealTextInput();
+  syncSealSizeBtn();
   syncInscriptionInput();
   syncOrnBtn();
   syncFormBtn();
   syncLayBtn();
+  syncAspectBtn();
 }
 
 /* ---------------- 导出 ---------------- */
@@ -1185,7 +1347,7 @@ function flash(btn, text) {
 
 $('#copyBtn').addEventListener('click', withBusy('正在复制…', async () => {
   if (!navigator.clipboard || !window.ClipboardItem) throw new Error('这个浏览器不支持复制图片，请用 PNG 下载');
-  const canvas = await renderCanvas(scene, { scale: Math.min(2, 1600 / scene.box.w), background: false });
+  const canvas = await renderCanvas(scene, { scale: Math.min(2, 1600 / Math.max(scene.box.w, scene.box.h)), background: false });
   const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
   if (!blob) throw new Error('复制失败，请用 PNG 下载');
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
@@ -1248,10 +1410,13 @@ async function main() {
   $('#weightOut').textContent = weightLabel(state.weight);
   syncSealBtn();
   syncSealShapeBtn();
+  syncSealTextInput();
+  syncSealSizeBtn();
   syncInscriptionInput();
   syncOrnBtn();
   syncFormBtn();
   syncLayBtn();
+  syncAspectBtn();
   renderLibrary();
 
   showVersion();

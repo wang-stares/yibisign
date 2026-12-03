@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>一笔签 · 创意签名生成器</title>
-<meta name="description" content="输入名字，挑一种写法、字形与排版，让签名按真实笔顺在纸上写完。二十五种写法归七族、十九种字形、三种排版与三种装饰，可加题款与方/圆朱印；导出带纸底 / 透明 / 高清 PNG、SVG 与书写视频，签名可存进本机签库。">
+<meta name="description" content="输入名字，挑一种写法、字形与排版，让签名按真实笔顺在纸上写完。二十五种写法归七族、十九种字形、三种排版、五种画幅与三种装饰，可加题款、自定义印文与方/圆朱印；导出带纸底 / 透明 / 高清 PNG、SVG 与书写视频，签名可存进本机签库。">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#f4efe4">
 <meta property="og:title" content="一笔签 · 创意签名生成器">
@@ -51,7 +51,7 @@
             <svg id="sign" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="签名动画"></svg>
             <div class="placeholder" id="placeholder">在这里写下你的名字</div>
           </div>
-          <button class="replay" id="replayBtn" type="button" title="重新书写" aria-label="重新书写">
+          <button class="replay" id="replayBtn" type="button" title="重新书写" aria-label="重新书写" aria-keyshortcuts="Space">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4.5V11h-6.2"/></svg>
           </button>
         </div>
@@ -167,6 +167,19 @@
         </div>
 
         <div class="knob">
+          <div class="knob-head"><span>画幅</span><small>屏幕与导出同比例</small></div>
+          <div class="knob-row">
+            <div class="chips chips-5" id="aspectBtn">
+              <button class="chip" type="button" data-aspect="auto" aria-pressed="true">原幅</button>
+              <button class="chip" type="button" data-aspect="1:1" aria-pressed="false">1:1</button>
+              <button class="chip" type="button" data-aspect="4:5" aria-pressed="false">4:5</button>
+              <button class="chip" type="button" data-aspect="16:9" aria-pressed="false">16:9</button>
+              <button class="chip" type="button" data-aspect="9:16" aria-pressed="false">9:16</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="knob">
           <div class="knob-head"><span>落款与装饰</span><small>可关</small></div>
           <div class="knob-row"><span class="row-label">朱印</span>
             <button id="sealBtn" class="chip" type="button" aria-pressed="true">盖</button>
@@ -175,6 +188,19 @@
             <div class="chips chips-2" id="sealShapeBtn">
               <button class="chip" type="button" data-seal-shape="square" aria-pressed="true">方印</button>
               <button class="chip" type="button" data-seal-shape="round" aria-pressed="false">圆印</button>
+            </div>
+          </div>
+          <div class="knob-row inscription-row"><span class="row-label">印文</span>
+            <div class="inscription-field">
+              <input id="sealTextInput" type="text" maxlength="4" placeholder="默认姓名" autocomplete="off" spellcheck="false" aria-label="印文">
+              <button id="sealTextDefault" class="mini-btn" type="button">用姓名</button>
+            </div>
+          </div>
+          <div class="knob-row"><span class="row-label">大小</span>
+            <div class="chips chips-3" id="sealSizeBtn">
+              <button class="chip" type="button" data-seal-size="small" aria-pressed="false">小</button>
+              <button class="chip" type="button" data-seal-size="medium" aria-pressed="true">中</button>
+              <button class="chip" type="button" data-seal-size="large" aria-pressed="false">大</button>
             </div>
           </div>
           <div class="knob-row inscription-row"><span class="row-label">题款</span>
@@ -240,19 +266,20 @@
               <b>我的签库</b>
               <small>只存在这台设备 · 最多 12 条</small>
             </div>
-            <button id="saveSignBtn" class="mini-btn" type="button">收藏这一幅</button>
+            <button id="saveSignBtn" class="mini-btn" type="button" aria-keyshortcuts="Control+S Meta+S">收藏这一幅</button>
           </div>
           <ul id="libraryList" class="library-list"></ul>
           <p id="libraryEmpty" class="library-empty">还没有收藏。写好一幅，点「收藏这一幅」。</p>
         </div>
 
+        <p class="shortcut-note">空格重放 · ⌘ / Ctrl + S 收藏</p>
         <p class="note">无水印 · 全程在浏览器本地生成，文字不上传，关掉页面即无痕。</p>
       </section>
 
     </div>
 
     <footer class="panel-foot">
-      <span id="verText">v1.19.0</span>
+      <span id="verText">v1.20.0</span>
       <span class="dot" aria-hidden="true">·</span>
       <a href="https://github.com/skishore/makemeahanzi" target="_blank" rel="noopener">Make Me a Hanzi</a>
       <span class="dot" aria-hidden="true">·</span>
@@ -277,14 +304,14 @@
       <span class="num">02</span>
       <h3>二十五种写法 · 十九种字形</h3>
       <p>写法换的是墨：枯笔飞白、双钩中空、浮雕迎光、光绘余晖、签格围框、星尘粒子、礼花彩纸、故障错位、粉笔白垩、剪纸刀刻、描红字帖、荧光笔划线、网点、排线、贴纸。字形换的是字怎么长出来：原笔、连笔、游丝、线框、珠链，再加艺术签、飘带、盘锋、回环、方折、颤笔、双影、波磔、回锋、环抱、斜飞。横排、长横、竖幅三种排版叠在任意写法上。所有写法共用一层纸墨：纸纤维、墨粒、渗边与逐笔笔压，字下有极轻的聚边和落影；屏幕和导出的视频是同一张纸。</p>
-      <p>写完还能补一行题款，日期、地名或一句短话；朱印可选方印或圆印。两者都接在同一套时间轴上，写完名字才浮出来、盖下去，SVG、Canvas 视频与 PNG 导出保持一致。</p>
+      <p>写完还能补一行题款，日期、地名或一句短话；朱印可选方印或圆印，印文可换 2–4 个字，大小也能调。画幅有原幅、1:1、4:5、16:9、9:16 五种，屏幕纸面与导出共用同一比例。题款、朱印和画幅都接在同一套时间轴上，写完名字才浮出来、盖下去，SVG、Canvas 视频与 PNG 导出保持一致。</p>
       <p>写法不再堆在一条主流程里：每种写法先经预设 schema 编译，材质、SVG 滤镜与 Canvas 后处理各走一层注册表。加新写法或新特效时，声明预设、注册对应钩子即可，不必重写整条渲染链。</p>
     </article>
     <article>
       <span class="num">03</span>
       <h3>五种带走方式</h3>
       <p>带纸底 PNG、透明 PNG、高清 PNG、SVG 与书写视频；高清图直接复用 Canvas 渲染器，长边 3840px，不必等浏览器重算整层滤镜。全部在浏览器本地生成，文字不上传，关掉页面即无痕。</p>
-      <p>满意的签名可以收进「我的签库」，只写本机 localStorage，最多 12 条，换设备不会同步。</p>
+      <p>满意的签名可以收进「我的签库」，只写本机 localStorage，最多 12 条，列表带一张本机生成的小缩略图，换设备不会同步。</p>
     </article>
   </div>
 </dialog>

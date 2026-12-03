@@ -31,6 +31,31 @@ const EMPTY_GAP = EM * 0.32;   // 空格宽度
 const TRAIL_LAG = 0.34;        // 光绘拖尾落后笔尖的进度
 const MIRROR_DEPTH = 258;      // 倒影在纸面下延伸多深
 
+/** 画幅：export / 屏幕共用同一张比例，auto 表示贴着内容裁 */
+export const ASPECT_RATIOS = {
+  auto: 0,
+  '1:1': 1,
+  '4:5': 4 / 5,
+  '16:9': 16 / 9,
+  '9:16': 9 / 16,
+};
+
+function fitBoxAspect(box, aspect) {
+  const target = ASPECT_RATIOS[aspect] || 0;
+  if (!target) return;
+  const current = box.w / box.h;
+  if (Math.abs(current - target) < 0.001) return;
+  if (current > target) {
+    const h = box.w / target;
+    box.y -= (h - box.h) / 2;
+    box.h = h;
+  } else {
+    const w = box.h * target;
+    box.x -= (w - box.w) / 2;
+    box.w = w;
+  }
+}
+
 /* ---------------- 小工具 ---------------- */
 
 /**
@@ -192,7 +217,8 @@ function strokeLoad(pts, len, seq) {
 
 export function buildScene({
   text, preset: rawPreset, layout = 'flow', form = 'pen', weight = 0, speed = 1,
-  charMap = new Map(), seal = false, sealShape = 'square', ornament = null, inscription = '',
+  charMap = new Map(), seal = false, sealShape = 'square', sealText = '', sealSize = 'medium',
+  ornament = null, inscription = '', aspect = 'auto',
 }) {
   const preset = compilePreset(rawPreset);
   // 笔锋只往「粗」加：汉字墨形是字形轮廓本身，减细会让笔画破洞
@@ -300,7 +326,7 @@ export function buildScene({
   if (mirror) bottom = Math.max(bottom, contentBottom + MIRROR_DEPTH);
 
   // —— 3. 落款朱印：贴在签名右侧、与字底齐平 ——
-  const sealSpec = buildSealSpec(text, seal, sealShape);
+  const sealSpec = buildSealSpec(text, seal, sealShape, sealText, sealSize);
   const layoutW = totalW + (sealSpec ? sealSpec.size + (verticalMode ? 74 : 46) : 0);
   if (sealSpec) {
     sealSpec.cx = totalW + (verticalMode ? 74 : 46) + sealSpec.size / 2;
@@ -406,6 +432,8 @@ export function buildScene({
     by1 = Math.max(by1, inscriptionSpec.y + inscriptionSpec.size * 1.35);
   }
   const box = { x: bx0, y: by0, w: bx1 - bx0, h: by1 - by0 };
+  // 画幅：把内容居中放进目标比例，边框、纸纹、遮罩都按新边界重建
+  fitBoxAspect(box, aspect);
   // 游丝的尾线也往右下走，印挪到右上，别压住那一缕线
   if (silk && sealSpec) {
     sealSpec.cx = bx1 - 120 - sealSpec.size / 2;
@@ -1927,6 +1955,7 @@ export function buildScene({
     preset,
     layout,
     text,
+    aspect,
     bold,
     strokeCount: skeleton ? 1 : strokes.length,
     state,
@@ -1934,6 +1963,7 @@ export function buildScene({
     // 给 Canvas 渲染器（视频导出）用的同一份几何
     model: {
       box, preset, layout, bold, duration, writeEnd, baseline: BASELINE, engine: 3, schema: PRESET_SCHEMA, caps: preset.caps,
+      aspect,
       strokes, runs: latinRuns, seal: sealSpec, hollow, trail, mirror,
       mirrorAxis: contentBottom, sealAt, penScale,
       inscription: inscriptionSpec ? { ...inscriptionSpec, at: inscriptionAt } : null,
@@ -2426,13 +2456,16 @@ function buildStickerFilter() {
 /**
  * 朱印：竖排姓名，红底取自纸色（阴文），边缘带一点盖印的毛糙。
  */
-function buildSealSpec(text, enabled, shape = 'square') {
+function buildSealSpec(text, enabled, shape = 'square', sealText = '', sealSize = 'medium') {
   if (!enabled) return null;
-  const glyphs = [...text].filter((ch) => isCJK(ch)).slice(0, 4);
+  const source = String(sealText || '').trim() || String(text || '');
+  const glyphs = [...source].filter((ch) => isCJK(ch)).slice(0, 4);
   if (!glyphs.length) return null;
+  const base = glyphs.length >= 3 ? 400 : 360;
+  const scale = sealSize === 'small' ? 0.82 : sealSize === 'large' ? 1.18 : 1;
   return {
     glyphs,
-    size: glyphs.length >= 3 ? 400 : 360,
+    size: round(base * scale),
     shape: shape === 'round' ? 'round' : 'square',
     cx: 0,
     cy: 0,
