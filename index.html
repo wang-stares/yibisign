@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>一笔签 · 创意签名生成器</title>
-<meta name="description" content="输入名字，挑一种写法、字形与排版，让签名按真实笔顺在纸上写完。二十五种写法归七族、十九种字形、三种排版、五种画幅与三种装饰，可加题款、自定义印文与方/圆朱印；导出带纸底 / 透明 / 高清 PNG、SVG 与书写视频，签名可存进本机签库。">
+<meta name="description" content="输入名字，挑一种写法、字形与排版，让签名按真实笔顺在纸上写完。二十八种写法归八族、十九种字形、五种排版、五种画幅与三种装饰，可加题款、自定义印文与方/圆朱印；导出带纸底 / 透明 / 高清 PNG、SVG 与书写视频，签名可存进本机签库。">
 <meta name="author" content="抬头望星">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#f4efe4">
@@ -81,7 +81,7 @@
     </div>
 
     <div class="panel-tabs" id="tabs" role="tablist" aria-label="面板分栏">
-      <button type="button" role="tab" data-tab="presets" aria-selected="true" aria-controls="panePresets">写法<span class="tab-n">25</span></button>
+      <button type="button" role="tab" data-tab="presets" aria-selected="true" aria-controls="panePresets">写法<span class="tab-n">28</span></button>
       <button type="button" role="tab" data-tab="knobs" aria-selected="false" aria-controls="paneKnobs">字形<span class="tab-n">19</span></button>
       <button type="button" role="tab" data-tab="export" aria-selected="false" aria-controls="paneExport">导出</button>
     </div>
@@ -107,7 +107,7 @@
           <div class="preset-cats" id="presetCats" role="group" aria-label="按类筛选写法"></div>
         </div>
         <div class="families" id="presets"></div>
-        <p class="pane-note">七类二十五种，先选类再选变体；左右箭头可以按顺序换写法。字形、排版与装饰在「字形」里叠。</p>
+        <p class="pane-note">八类二十八种，先选类再选变体；左右箭头可以按顺序换写法。字形、排版与装饰在「字形」里叠。</p>
       </section>
 
       <!-- ===== 分栏：字形 ===== -->
@@ -159,10 +159,12 @@
         <div class="knob">
           <div class="knob-head"><span>排版</span><small>纸面怎么摆</small></div>
           <div class="knob-row">
-            <div class="chips chips-3" id="layBtn">
+            <div class="chips chips-5" id="layBtn">
               <button class="chip" type="button" data-lay="flow" aria-pressed="true">横排</button>
               <button class="chip" type="button" data-lay="swash" aria-pressed="false">长横</button>
               <button class="chip" type="button" data-lay="vertical" aria-pressed="false">竖幅</button>
+              <button class="chip" type="button" data-lay="stagger" aria-pressed="false">错落</button>
+              <button class="chip" type="button" data-lay="arc" aria-pressed="false">扇面</button>
             </div>
           </div>
         </div>
@@ -280,7 +282,7 @@
     </div>
 
     <footer class="panel-foot">
-      <span id="verText">v1.20.0</span>
+      <span id="verText">v1.21.0</span>
       <span class="dot" aria-hidden="true">·</span>
       <span class="credit">创作者：<b>抬头望星</b></span>
       <span class="dot" aria-hidden="true">·</span>
@@ -305,8 +307,8 @@
     </article>
     <article>
       <span class="num">02</span>
-      <h3>二十五种写法 · 十九种字形</h3>
-      <p>写法换的是墨：枯笔飞白、双钩中空、浮雕迎光、光绘余晖、签格围框、星尘粒子、礼花彩纸、故障错位、粉笔白垩、剪纸刀刻、描红字帖、荧光笔划线、网点、排线、贴纸。字形换的是字怎么长出来：原笔、连笔、游丝、线框、珠链，再加艺术签、飘带、盘锋、回环、方折、颤笔、双影、波磔、回锋、环抱、斜飞。横排、长横、竖幅三种排版叠在任意写法上。所有写法共用一层纸墨：纸纤维、墨粒、渗边与逐笔笔压，字下有极轻的聚边和落影；屏幕和导出的视频是同一张纸。</p>
+      <h3>二十八种写法 · 十九种字形 · 五种排版</h3>
+      <p>写法换的是墨：枯笔飞白、双钩中空、浮雕迎光、光绘余晖、签格围框、星尘粒子、礼花彩纸、故障错位、粉笔白垩、剪纸刀刻、描红字帖、荧光笔划线、网点、排线、贴纸，以及碑拓、压痕与阴刻。字形换的是字怎么长出来：原笔、连笔、游丝、线框、珠链，再加艺术签、飘带、盘锋、回环、方折、颤笔、双影、波磔、回锋、环抱、斜飞。横排、长横、竖幅、错落、扇面五种排版叠在任意写法上。所有写法共用一层纸墨：纸纤维、墨粒、渗边与逐笔笔压，字下有极轻的聚边和落影；屏幕和导出的视频是同一张纸。</p>
       <p>写完还能补一行题款，日期、地名或一句短话；朱印可选方印或圆印，印文可换 2–4 个字，大小也能调。画幅有原幅、1:1、4:5、16:9、9:16 五种，屏幕纸面与导出共用同一比例。题款、朱印和画幅都接在同一套时间轴上，写完名字才浮出来、盖下去，SVG、Canvas 视频与 PNG 导出保持一致。</p>
       <p>写法不再堆在一条主流程里：每种写法先经预设 schema 编译，材质、SVG 滤镜与 Canvas 后处理各走一层注册表。加新写法或新特效时，声明预设、注册对应钩子即可，不必重写整条渲染链。</p>
     </article>

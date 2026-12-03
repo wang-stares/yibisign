@@ -454,7 +454,7 @@ a { color: inherit; }
   color: var(--muted);
 }
 
-/* 写法：七族，每族一条分类说明 + 三列等宽卡片；分类筛选与当前写法切换在上方 */
+/* 写法：八族，每族一条分类说明 + 三列等宽卡片；分类筛选与当前写法切换在上方 */
 .preset-tools {
   padding: 0 0 10px;
   margin-bottom: 2px;
@@ -501,7 +501,7 @@ a { color: inherit; }
 .preset-step button:hover { color: var(--ink); border-color: rgba(23, 20, 15, .3); background: #fffdf8; }
 .preset-step button:active { transform: translateY(1px); }
 .preset-step svg { width: 14px; height: 14px; }
-.preset-cats { display: flex; flex-wrap: nowrap; gap: 3px; margin-top: 7px; }
+.preset-cats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; margin-top: 7px; }
 .preset-cat {
   appearance: none;
   flex: 1 1 0;
@@ -948,8 +948,8 @@ a { color: inherit; }
 @media (min-width: 961px) and (max-width: 1180px) {
   .stage-col { padding: 18px 22px 14px; }
   .export-grid, .link-btn { max-width: 480px; }
-  /* 右侧栏被挤窄时，分类改成四列两行，不硬塞成一行 */
-  .preset-cats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  /* 右侧栏被挤窄时，分类保持五列两行，不硬塞成一行 */
+  .preset-cats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 
 @media (min-width: 561px) and (max-width: 960px) {
@@ -1050,8 +1050,8 @@ a { color: inherit; }
 }
 
 @media (max-width: 560px) {
-  /* 手机上一行塞 8 个分类会挤成看不清的小字，改成四列两行 */
-  .preset-cats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  /* 手机上一行塞 9 个分类会挤成看不清的小字，改成三列三行 */
+  .preset-cats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
   .preset-cat { flex: none; gap: 2px; padding: 4px 4px; font-size: 10px; }
   .cat-n { font-size: 8px; }
 }

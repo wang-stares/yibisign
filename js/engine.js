@@ -270,9 +270,11 @@ export function buildScene({
   };
   const artTune = art ? ART_TUNE[artKind] : null;
   const skeleton = link || silk || square || tremor || echo || wave || reverse || splay || flying || wire || bead || art;
-  // 排版：横排 / 长横 / 竖幅
+  // 排版：横排 / 长横 / 竖幅 / 错落 / 扇面
   const swash = layout === 'swash';
   const vertical = layout === 'vertical';
+  const stagger = layout === 'stagger';
+  const arc = layout === 'arc';
 
   // —— 1. 横向排版 ——
   let cursor = 0;
@@ -308,14 +310,31 @@ export function buildScene({
     columnBottom = BASELINE + (laid.length - 1) * step + (EM - BASELINE);
   }
 
+  // —— 1.6 错落 / 扇面：只改每个字的基线，不动字宽、笔顺与字形 ——
+  if (!verticalMode && (stagger || arc)) {
+    const span = Math.max(1, totalW);
+    laid.forEach((item, i) => {
+      if (stagger) {
+        item.y = BASELINE + (i % 2 ? 30 : -24);
+      } else {
+        const t = ((item.x + item.w / 2) / span) * 2 - 1;
+        item.y = BASELINE + (t * t - 0.5) * 86;
+      }
+    });
+  }
+
   // —— 2. 纵向边界 ——
   let top = 0, bottom = EM;
   for (const item of laid) {
+    const baseY = item.y || BASELINE;
     if (item.type === 'latin' && item.m) {
       const asc = item.m.actualBoundingBoxAscent || LATIN_SIZE * 0.7;
       const desc = item.m.actualBoundingBoxDescent || LATIN_SIZE * 0.25;
-      top = Math.min(top, BASELINE - asc);
-      bottom = Math.max(bottom, BASELINE + desc);
+      top = Math.min(top, baseY - asc);
+      bottom = Math.max(bottom, baseY + desc);
+    } else if (item.type === 'hanzi') {
+      top = Math.min(top, baseY - EM);
+      bottom = Math.max(bottom, baseY);
     }
   }
   if (verticalMode) {
@@ -753,7 +772,7 @@ export function buildScene({
 
       const tAttrs = {
         x: round(item.x),
-        y: BASELINE,
+        y: round(item.y || BASELINE),
         'font-family': fnt,
         'font-size': round(size),
         fill: inkFill,
@@ -821,7 +840,7 @@ export function buildScene({
 
         const tt = el('text', {
           x: round(item.x),
-          y: BASELINE,
+          y: round(item.y || BASELINE),
           'font-family': fnt,
           'font-size': round(size),
           fill: 'url(#ink-grad)',
@@ -857,7 +876,7 @@ export function buildScene({
       latinRuns.push({
         seq: seq++,
         x: item.x,
-        y: BASELINE,
+        y: item.y || BASELINE,
         text: content,
         font: fnt,
         size,
@@ -1784,7 +1803,7 @@ export function buildScene({
       }
       if (p >= 1) done++;
       if (p > 0 && p < 1) {
-        activePoint = [head, BASELINE - LATIN_SIZE * (0.3 + 0.08 * Math.sin(p * Math.PI))];
+        activePoint = [head, r.y - LATIN_SIZE * (0.3 + 0.08 * Math.sin(p * Math.PI))];
         activeIndex = r.seq;
       }
     }
@@ -2614,7 +2633,7 @@ function buildSketch(laid, inkBox) {
   for (const item of laid) {
     if (item.type !== 'hanzi' || !item.data) continue;
     const gx = item.x + (EM - s) / 2;
-    const gy = -20;
+    const gy = -20 + ((item.y || BASELINE) - BASELINE);
     lines.push({
       d: `M ${round(gx)} ${round(gy)} L ${round(gx + s)} ${round(gy)} L ${round(gx + s)} ${round(gy + s)} L ${round(gx)} ${round(gy + s)} Z`,
       width: 1.1, opacity: 0.32, dash: [10, 9],

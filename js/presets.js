@@ -219,6 +219,56 @@ export const PRESETS = [
     accent: '#cfeeff',
   },
 
+  /* ---------------- 痕 · 迹 ---------------- */
+  {
+    id: 'rubbing',
+    name: '碑拓',
+    tag: '石面 · 白拓',
+    group: '痕 · 迹',
+    paper: 'dark',
+    bg: '#0b0c0e',
+    stops: ['#f2ecdf', '#cfc5b4', '#ffffff'],
+    glow: 0.08,
+    rough: 3.1,
+    weight: 5,
+    dry: 1,
+    chalk: 1,
+    latinFont: '"Great Vibes", "Snell Roundhand", cursive',
+    accent: '#d8cbb6',
+  },
+  {
+    id: 'deboss',
+    name: '压痕',
+    tag: '素纸 · 盲压',
+    group: '痕 · 迹',
+    paper: 'light',
+    bg: '#f1ece1',
+    stops: ['#d8cdbb', '#b7aa94', '#eae3d5'],
+    glow: 0.02,
+    rough: 0.4,
+    weight: 6,
+    bevel: 1,
+    specular: 0.35,
+    tilt: -0.8,
+    latinFont: '"Great Vibes", "Snell Roundhand", cursive',
+    accent: '#9e8f76',
+  },
+  {
+    id: 'engrave',
+    name: '阴刻',
+    tag: '黑石 · 白线',
+    group: '痕 · 迹',
+    paper: 'dark',
+    bg: '#08090b',
+    stops: ['#f1eee6', '#bdb7ab'],
+    glow: 0.18,
+    rough: 0.28,
+    weight: 3,
+    mode: 'hollow',
+    latinFont: '"Great Vibes", "Snell Roundhand", cursive',
+    accent: '#d4cec0',
+  },
+
   /* ---------------- 版 · 面 ---------------- */
   {
     id: 'frame',
@@ -439,6 +489,8 @@ export const LAYOUTS = [
   { id: 'flow', name: '横排', tag: '横写 · 居中', note: '默认，字从左往右写' },
   { id: 'swash', name: '长横', tag: '一笔 · 贯顶', note: '先起手一道长弧，字写在线下' },
   { id: 'vertical', name: '竖幅', tag: '竖排 · 落款', note: '竖排成条幅，纸也跟着立起来' },
+  { id: 'stagger', name: '错落', tag: '隔字 · 高低', note: '字不排在一条直线上，隔字高低错开' },
+  { id: 'arc', name: '扇面', tag: '弧排 · 展开', note: '字沿一条弧线排开，中间高、两端低' },
 ];
 
 /**
