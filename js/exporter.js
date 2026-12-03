@@ -22,6 +22,11 @@ function exportSvgNode(scene, { background = true, width, height } = {}) {
       if (scene.seal.transform) g.setAttribute('transform', scene.seal.transform(1));
     });
   }
+  // 题款：导出时也要落到写完后的终态
+  clone.querySelectorAll('[data-inscription]').forEach((g) => {
+    g.setAttribute('opacity', '1');
+    g.removeAttribute('transform');
+  });
   // 西文遮罩的渐变整体推到画面右侧 → 全白（全部可见）
   clone.querySelectorAll('linearGradient[id^="lg-"]').forEach((g) => {
     g.setAttribute('x1', '1000000');
@@ -124,6 +129,25 @@ export async function savePng(scene, { scale = 2, maxWidth = 2800, background = 
   // SVG 光栅化成本随像素数线性上升，控制在 2800px 宽以内既清晰又不至于等太久
   const s = Math.min(scale, maxWidth / scene.box.w);
   const canvas = await renderCanvas(scene, { scale: s, background });
+  const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
+  download(blob, filename || `${safeName(scene.text)}.png`);
+}
+
+/**
+ * 大图 PNG：直接复用视频导出的 Canvas 渲染器。
+ * 高清图如果还走 SVG 光栅化，浏览器要重算整层滤镜，3 个字 3840px 会卡四五十秒；
+ * Canvas 走同一份 model，几秒内就能落盘，透明底也不用再抠一次。
+ */
+export async function saveRenderedPng(scene, { maxWidth = 3840, background = true, filename } = {}) {
+  const model = scene.model;
+  const s = Math.min(4, maxWidth / Math.max(model.box.w, model.box.h));
+  const w = Math.max(2, Math.round(model.box.w * s));
+  const h = Math.max(2, Math.round(model.box.h * s));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const render = createRenderer(model);
+  render(canvas, model.duration + 0.5, { background, pen: false, fx: true, fast: false });
   const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
   download(blob, filename || `${safeName(scene.text)}.png`);
 }

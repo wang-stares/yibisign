@@ -2,7 +2,7 @@ import { PRESET_GROUPS, PRESET_MAP, PRESETS, LAYOUTS, LAYOUT_MAP, FORMS, FORM_MA
 import { buildScene, Player } from './engine.js';
 import { ParticleField } from './particles.js';
 import { loadChars } from './hanzi.js';
-import { savePng, saveSvg, recordVideo, renderCanvas } from './exporter.js';
+import { savePng, saveRenderedPng, saveSvg, recordVideo, renderCanvas } from './exporter.js';
 import { createRenderer } from './render.js';
 import { ORNAMENT_PARTS } from './ornaments.js';
 
@@ -20,6 +20,8 @@ const state = {
   speed: 1,
   weight: 9,
   seal: true,
+  sealShape: 'square',
+  inscription: '',
   ornament: null,   // null = 跟随写法自带
 };
 
@@ -59,6 +61,10 @@ function readHash() {
     if (params.get('v')) state.speed = clamp(parseFloat(params.get('v')) || 1, 0.5, 2.2);
     if (params.get('w')) state.weight = clamp(parseInt(params.get('w'), 10) || 9, 0, 26);
     if (params.get('st') === '0') state.seal = false;
+    const ss = params.get('ss');
+    if (ss === 'round' || ss === 'square') state.sealShape = ss;
+    const ins = params.get('ins');
+    if (ins) state.inscription = ins.slice(0, 24);
     const or = params.get('or');
     if (or === 'none' || or === 'heart' || or === 'star' || or === 'smile') state.ornament = or;
   } catch (_) { /* 忽略非法参数 */ }
@@ -71,6 +77,8 @@ function writeHash() {
   if (state.speed !== 1) params.set('v', String(state.speed));
   if (state.weight !== 9) params.set('w', String(state.weight));
   if (!state.seal) params.set('st', '0');
+  if (state.sealShape === 'round') params.set('ss', 'round');
+  if (state.inscription) params.set('ins', state.inscription);
   if (state.ornament) params.set('or', state.ornament);
   if (state.layout !== 'flow') params.set('lay', state.layout);
   if (state.form !== 'pen') params.set('f', state.form);
@@ -653,6 +661,8 @@ async function build({ autoplay = true } = {}) {
     next = buildScene({
       text, preset, weight: state.weight, speed: state.speed, charMap,
       seal: state.seal, ornament: state.ornament, layout: state.layout, form: state.form,
+      sealShape: state.sealShape,
+      inscription: state.inscription,
     });
   } catch (err) {
     console.error(err);
@@ -834,13 +844,218 @@ layBtns.forEach((b) => {
   });
 });
 
+/* ---------------- 印形与题款 ---------------- */
+
+const sealShapeBtns = Array.from(document.querySelectorAll('#sealShapeBtn .chip'));
+function syncSealShapeBtn() {
+  sealShapeBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sealShape === state.sealShape)));
+}
+sealShapeBtns.forEach((b) => {
+  b.addEventListener('click', () => {
+    if (state.sealShape === b.dataset.sealShape) return;
+    state.sealShape = b.dataset.sealShape;
+    syncSealShapeBtn();
+    writeHash();
+    build();
+  });
+});
+
+const inscriptionInput = $('#inscriptionInput');
+let inscriptionTimer = 0;
+function syncInscriptionInput() {
+  inscriptionInput.value = state.inscription || '';
+}
+inscriptionInput.addEventListener('input', (e) => {
+  state.inscription = e.target.value.slice(0, 24);
+  clearTimeout(inscriptionTimer);
+  inscriptionTimer = setTimeout(() => {
+    writeHash();
+    build();
+  }, 300);
+});
+inscriptionInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    clearTimeout(inscriptionTimer);
+    writeHash();
+    build();
+  }
+});
+$('#inscriptionToday').addEventListener('click', () => {
+  state.inscription = chineseToday();
+  syncInscriptionInput();
+  writeHash();
+  build();
+});
+
+function chineseToday() {
+  const d = new Date();
+  const digits = ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  const num = (n) => {
+    if (n <= 10) return n === 10 ? '十' : digits[n];
+    if (n < 20) return '十' + digits[n - 10];
+    const tens = Math.floor(n / 10);
+    const ones = n % 10;
+    return digits[tens] + '十' + (ones ? digits[ones] : '');
+  };
+  return `${[...String(d.getFullYear())].map((c) => digits[+c]).join('')}年${num(d.getMonth() + 1)}月${num(d.getDate())}日`;
+}
+
+/* ---------------- 本地签库：只写 localStorage，不上传 ---------------- */
+
+const LIB_KEY = 'yibisign.library.v1';
+const LIB_MAX = 12;
+
+function librarySnapshot() {
+  return {
+    text: state.text,
+    presetId: state.presetId,
+    layout: state.layout,
+    form: state.form,
+    speed: state.speed,
+    weight: state.weight,
+    seal: state.seal,
+    sealShape: state.sealShape,
+    inscription: state.inscription,
+    ornament: state.ornament,
+  };
+}
+
+function readLibrary() {
+  try {
+    const raw = localStorage.getItem(LIB_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter((x) => x && typeof x.text === 'string').slice(0, LIB_MAX) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function writeLibrary(list) {
+  try {
+    localStorage.setItem(LIB_KEY, JSON.stringify(list));
+    return true;
+  } catch (_) {
+    status('这台设备没有可用的本地存储');
+    return false;
+  }
+}
+
+function libraryKey(item) {
+  return JSON.stringify({ ...item, id: undefined, time: undefined });
+}
+
+function renderLibrary() {
+  const list = $('#libraryList');
+  const empty = $('#libraryEmpty');
+  if (!list || !empty) return;
+  const items = readLibrary();
+  list.replaceChildren();
+  empty.hidden = items.length > 0;
+  items.forEach((item, i) => {
+    const li = document.createElement('li');
+    li.className = 'library-item';
+
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'library-open';
+    open.dataset.libOpen = String(i);
+    const name = document.createElement('b');
+    name.textContent = item.text;
+    const meta = document.createElement('span');
+    const presetName = (PRESET_MAP[item.presetId] || {}).name || '原色';
+    const formName = (FORM_MAP[item.form] || {}).name || '原笔';
+    meta.textContent = `${presetName} · ${formName}${item.inscription ? ' · 有题款' : ''}`;
+    open.append(name, meta);
+
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'library-del';
+    del.dataset.libDelete = String(i);
+    del.setAttribute('aria-label', `删除 ${item.text}`);
+    del.textContent = '×';
+
+    li.append(open, del);
+    list.appendChild(li);
+  });
+}
+
+function saveCurrentToLibrary() {
+  if (!state.text.trim()) {
+    status('先写一幅再收藏');
+    return;
+  }
+  const item = { ...librarySnapshot(), id: `${Date.now()}`, time: Date.now() };
+  const items = readLibrary().filter((x) => libraryKey(x) !== libraryKey(item));
+  items.unshift(item);
+  if (items.length > LIB_MAX) items.length = LIB_MAX;
+  if (!writeLibrary(items)) return;
+  renderLibrary();
+  status('已收藏到签库');
+  flash($('#saveSignBtn'), '已收藏');
+}
+
+function applyLibraryItem(item) {
+  if (!item || !item.text) return;
+  state.text = String(item.text).slice(0, MAX_LEN);
+  state.presetId = PRESET_MAP[item.presetId] ? item.presetId : 'ink';
+  state.layout = LAYOUT_MAP[item.layout] ? item.layout : 'flow';
+  state.form = FORM_MAP[item.form] ? item.form : 'pen';
+  state.speed = clamp(Number(item.speed) || 1, 0.5, 2.2);
+  state.weight = clamp(Number(item.weight) || 9, 0, 26);
+  state.seal = item.seal !== false;
+  state.sealShape = item.sealShape === 'round' ? 'round' : 'square';
+  state.inscription = String(item.inscription || '').slice(0, 24);
+  state.ornament = ['none', 'heart', 'star', 'smile'].includes(item.ornament) ? item.ornament : null;
+  syncAllControls();
+  syncPresetSelection(true);
+  syncPaper(PRESET_MAP[state.presetId] || PRESETS[0]);
+  writeHash();
+  build();
+}
+
+$('#saveSignBtn').addEventListener('click', saveCurrentToLibrary);
+
+$('#libraryList').addEventListener('click', (e) => {
+  const open = e.target.closest('button[data-lib-open]');
+  if (open) {
+    const item = readLibrary()[Number(open.dataset.libOpen)];
+    if (item) applyLibraryItem(item);
+    return;
+  }
+  const del = e.target.closest('button[data-lib-delete]');
+  if (del) {
+    const index = Number(del.dataset.libDelete);
+    const items = readLibrary();
+    items.splice(index, 1);
+    writeLibrary(items);
+    renderLibrary();
+    status('已从签库移除');
+  }
+});
+
+function syncAllControls() {
+  $('#textInput').value = state.text;
+  $('#charCount').textContent = String([...state.text].length);
+  $('#speed').value = String(state.speed);
+  $('#speedOut').textContent = `${state.speed.toFixed(1)}×`;
+  $('#weight').value = String(state.weight);
+  $('#weightOut').textContent = weightLabel(state.weight);
+  syncSealBtn();
+  syncSealShapeBtn();
+  syncInscriptionInput();
+  syncOrnBtn();
+  syncFormBtn();
+  syncLayBtn();
+}
+
 /* ---------------- 导出 ---------------- */
 
 function withBusy(label, fn) {
   return async () => {
     if (busy || !scene) return;
     busy = true;
-    const buttons = ['#pngBtn', '#svgBtn', '#videoBtn', '#copyBtn'].map($).filter(Boolean);
+    const buttons = ['#pngBtn', '#pngHdBtn', '#pngAlphaBtn', '#svgBtn', '#videoBtn', '#copyBtn'].map($).filter(Boolean);
     buttons.forEach((b) => { b.disabled = true; });
     status(label);
     try {
@@ -919,6 +1134,22 @@ $('#replayBtn').addEventListener('click', () => {
 $('#pngBtn').addEventListener('click', withBusy('正在生成 PNG…', async () => {
   await savePng(scene, { scale: 2, background: true, filename: `${safe(scene.text)}-签名.png` });
   status('PNG 已保存');
+}));
+
+$('#pngHdBtn').addEventListener('click', withBusy('正在生成高清 PNG…', async () => {
+  await saveRenderedPng(scene, {
+    maxWidth: 3840, background: true,
+    filename: `${safe(scene.text)}-签名-高清.png`,
+  });
+  status('高清 PNG 已保存');
+}));
+
+$('#pngAlphaBtn').addEventListener('click', withBusy('正在生成透明 PNG…', async () => {
+  await saveRenderedPng(scene, {
+    maxWidth: 3000, background: false,
+    filename: `${safe(scene.text)}-签名-透明.png`,
+  });
+  status('透明 PNG 已保存');
 }));
 
 $('#svgBtn').addEventListener('click', withBusy('正在生成 SVG…', async () => {
@@ -1016,9 +1247,12 @@ async function main() {
   $('#weight').value = String(state.weight);
   $('#weightOut').textContent = weightLabel(state.weight);
   syncSealBtn();
+  syncSealShapeBtn();
+  syncInscriptionInput();
   syncOrnBtn();
   syncFormBtn();
   syncLayBtn();
+  renderLibrary();
 
   showVersion();
   observePreviewResize();
@@ -1038,21 +1272,12 @@ async function main() {
 
   // 手动改地址栏里的参数（分享链接）时同步重建
   window.addEventListener('hashchange', () => {
-    const sig = () => `${state.text}|${state.presetId}|${state.layout}|${state.form}|${state.speed}|${state.weight}|${state.seal}|${state.ornament}`;
+    const sig = () => `${state.text}|${state.presetId}|${state.layout}|${state.form}|${state.speed}|${state.weight}|${state.seal}|${state.sealShape}|${state.inscription}|${state.ornament}`;
     const before = sig();
     readHash();
     const after = sig();
     if (before === after) return;
-    $('#textInput').value = state.text;
-    $('#charCount').textContent = String([...state.text].length);
-    $('#speed').value = String(state.speed);
-    $('#speedOut').textContent = `${state.speed.toFixed(1)}×`;
-    $('#weight').value = String(state.weight);
-    $('#weightOut').textContent = weightLabel(state.weight);
-    syncSealBtn();
-    syncOrnBtn();
-    syncFormBtn();
-    syncLayBtn();
+    syncAllControls();
     renderPresets();
     syncPresetSelection(true);
     syncPaper(PRESET_MAP[state.presetId] || PRESETS[0]);

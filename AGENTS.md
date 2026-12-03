@@ -23,7 +23,8 @@
   - `canvas-fx.js`：Canvas 整层后处理注册表 `CANVAS_POST_EFFECTS`，分 `under / over`；新增视频特效用 `registerCanvasPost()`，`render.js` 只调 `runCanvasPost(stage, env)`。
 - 渲染分三层，共享同一份几何（`engine.js` 产出的 `model`）：
   - `engine.js` → SVG，负责终态显示（滤镜毛边、渐变、辉光）；
-  - `render.js` → Canvas，负责视频导出，以及屏幕播放时的书写过程（`fast` 模式，写完即停）；
+  - `render.js` → Canvas，负责视频导出、屏幕播放时的书写过程（`fast` 模式，写完即停），以及高清 / 透明 PNG 的大图渲染；
+  - 高清 / 透明 PNG 不得再走 SVG 光栅化：3840px 会把整层滤镜重算到四五十秒，改用 `saveRenderedPng()` 的 Canvas 渲染器，普通 PNG 仍走 `savePng()`。
   - `add ?screen=svg` 可强制屏幕也走原 SVG 动画，仅作诊断，不参与分享链接。
 - 屏幕播放时 Canvas 只负责过程，终态必须回到 SVG：`.paper.is-writing` 隐藏 `#sign`、显示 `.paper-canvas`；`endPreview()` 移除类后 SVG 接管。改书写效果时 SVG 终态、Canvas 屏幕过程、Canvas 视频三处都要同步，否则「看到的」和「导出的」会不一致。
 - 骨架字形（连笔 / 游丝 / 线框 / 珠链 / 艺术签族 / 笔势族 / 破格族）没有逐笔 `strokes`，笔尖坐标只在 `skelNode` 分支里算；算完必须写回 `state.point / state.index`，粒子层与笔尖都读它，只设 `activePoint` 不够。
@@ -41,7 +42,7 @@
   - `band: { color, opacity, cover, tilt }` —— 高亮：字后垫一条荧光笔色条，`buildScene()` 按幅面与 `cover` 算矩形，屏幕按书写进度拉长，Canvas 画同一条圆角矩形；`band` 预设不参与逐笔压（`caps.loadable` 为 false）。
   - `tilt: -2.6` —— 整幅绕画布中心旋转的度数，`box` 要预留 `tiltPad`，否则四角会被切。
   - `ornamentSet: 'heart'|'star'|'smile'` —— 装饰方案名，数据在 `js/ornaments.js`，写法只声明用哪一套。
-- **字形与排版是两条独立于写法的轴**（`presets.js` 的 `FORMS`：`pen / link / silk / wire / bead / art / streamer / coil / loop / square / tremor / echo / wave / reverse / splay / flying / under / ring / slant`；`LAYOUTS`：`flow / swash / vertical`），分别由 `buildScene({ form, layout })` 收进来，**不要**把它们做成预设卡片。
+- **字形与排版是两条独立于写法的轴**（`presets.js` 的 `FORMS`：`pen / link / silk / wire / bead / art / streamer / coil / loop / square / tremor / echo / wave / reverse / splay / flying / under / ring / slant`；`LAYOUTS`：`flow / swash / vertical`），分别由 `buildScene({ form, layout })` 收进来，**不要**把它们做成预设卡片。题款与印形也走 `buildScene({ inscription, sealShape })`；题款用 `buildInscriptionSpec()` 算边界，朱印用 `buildSealSpec(..., sealShape)` 把 `shape` 写进 `model.seal`，两端都要同步 SVG 与 Canvas。
   - 字形换的是「字怎么长出来」，所有骨架形态共用同一批笔骨：`skeletonStrokes` 收集每一笔 median，`joinSkeleton()` 接成一串（笔间插一段二次贝塞尔弧当牵丝，牵丝点第 3 位 `hair=0.22`），`smoothSkeleton()` 再过几遍滑动平均。`ribbonSamples` / `ribbonOutline` 必须保留并插值这个 `hair`，否则牵丝会跟笔画一样粗。
   - `link` —— 连笔：`ribbonOutline` 生成带宽度的丝带，`#ribbon-mask` 虚线遮罩按长度显露，末尾加一条收笔横；丝带用写法的 `inkPaint` 并 push 进 `layerShapes`，贴纸刀模 / 长影 / 套色才带得上它。
   - `silk` —— 游丝：与 `link` 共用同一条 ribbon，但线宽从 36 收到 18，并在 `ribbonSamples` 之后接一缕逐渐变细的尾线；Canvas 仍只读 `model.ribbon`，不需要新几何。
@@ -55,15 +56,15 @@
   - `swash` —— 长横：先画一道贯通全幅的长弧（挂在墨层之前、位于字下面），`swashLead` 把这 0.56 秒加到所有笔画的起点上。
   - `vertical` —— 竖幅：版心改纵列，字按 `item.w * 1.04` 依次下移，`totalW` 收成一个字宽；全为汉字时才竖排，含西文自动回到横排；`app.js` 按 `box` 的长宽比把纸面切成竖的（`--ratio`）。
 - 需要「整层墨再画一遍」的效果（套色 `registers`、贴纸描边）走同一条路：`engine.js` 里 `layerShapes` 收集笔画几何，`makeLayer()` 复制一份挂不同滤镜，副本与主笔**共用同一批 mask**，所以写到哪副本跟到哪；`render.js` 里则是先全画进 `ink` 离屏，再 `blitTint()` 染色偏移。不要在滤镜里重复算遮罩。
-- 装饰层（签格框、结构辅助线、集中线、扫描线）必须在 `exportSvgNode()` 里推到终态：框用 `data-reveal` + `data-op`，辅助层用 `data-overlay`；笔尖组用 `class="pen"` 才能被剔除。加新装饰层时别只改屏幕。
+- 装饰层（签格框、结构辅助线、集中线、扫描线）必须在 `exportSvgNode()` 里推到终态：框用 `data-reveal` + `data-op`，辅助层用 `data-overlay`；题款用 `data-inscription`，导出时 opacity 推到 1、去掉淡入位移；笔尖组用 `class="pen"` 才能被剔除。加新装饰层时别只改屏幕。
 - 笔画数据在运行时按需拉取，仓库内不落地字形文件。
 - 屏幕 Canvas 预览：`SCREEN_DPR_CAP = 1.25`，`SCREEN_OPTS = { background:false, pen:true, fx:true, fast:true }`；浅纸用 `--paper-bg` CSS 变量承载写法纸色，`.paper.is-writing` 再叠纸纹，避免内联 `background` 盖掉纹理。不要把 Canvas 过程预览当选终态，也不要把纸纹重新塞回 Canvas 每帧。
 - 装饰（爱心 / 星星 / 笑脸）是一套独立的路径数据（`js/ornaments.js` 的 `ORNAMENT_PARTS` / `ORNAMENT_SETS`），SVG 与 Canvas 共用同一份 `d`。摆放靠锚点（`top-center / top-left / top-right / over-end / seal-top / right / left / bottom-center`）在 `placeOrnament()` 里算，**画布边界必须把装饰的实际外沿（含 `float` 浮动幅度）算进去**，否则导出会被切边；每帧只改 `opacity` 与 `transform`，不要重建节点。
 - 写法面板按「族」渲染：`renderPresets()` 遍历 `PRESET_GROUPS`，每族一个 `.family`（左侧族名 + 数量，右侧 `.variants` 三列等宽卡片）；族名用 `FAMILY_META` 映射成墨色 / 笔触 / 光影 / 质感 / 版面 / 趣味 / 印样，别直接显示数据里的「墨 · 纸」。族是 `grid auto-fit minmax(300px,1fr)`（桌面一列、平板两列），卡片统一为「小样 + 名称 + 短标签」，由 `swatchSvg()` / `swatchVariant()` 出小样；新增写法要补一种小样，否则卡片里看不出差别。
 - 写法面板顶部是 `.preset-tools`：`#presetNowName / #presetNowTag` 显示当前写法，`#presetPrev / #presetNext` 按 `PRESETS`（或当前 `familyFilter` 内的子集）循环切换，`#presetCats` 生成分类 chips；`familyFilter` 只控制 `.family[hidden]`，不重建卡片。点击分类、点击卡片、箭头切换、hashchange 都要保持当前卡片可见；筛选条在 961–1180px 的窄右栏和 ≤560px 手机改 4×2；561–960px 用内容宽，1440 桌面单行等分。
 - 构图类开关（长横 / 竖幅）动的是**版式**，字形（连笔 / 游丝 / 线框 / 珠链 / 艺术签族 / 笔势族 / 破格族）动的是**笔骨怎么变成墨**，都不是滤镜：改它们要同时看 `engine.js` 的骨架段与排版段、`render.js` 的 `ribbonItem / wireItem / beadItem / swashItem / underItem` 与 `app.js` 的 `syncPaper()`，三边不同步就会出现「屏幕上有、视频里空」或「纸面被撑变形」。
-- 导出在右栏「导出」分栏：`#pngBtn / #svgBtn / #videoBtn / #copyBtn / #linkBtn` 是四张 `.export-card` 加一条虚线链接按钮，`withBusy()` 统一禁用这一组；`flash()` 只改卡里的 `<b>` 文案再还原，别整块换 DOM。复制图片走 `renderCanvas({background:false})` 取透明底，别再存一份导出逻辑；顶栏 `#goExportBtn` 调 `activateTab('export')` 切栏。
+- 导出在右栏「导出」分栏：`#pngBtn / #pngHdBtn / #pngAlphaBtn / #svgBtn / #videoBtn / #copyBtn / #linkBtn` 是六张 `.export-card` 加一条虚线链接按钮，`withBusy()` 统一禁用这一组；`flash()` 只改卡里的 `<b>` 文案再还原，别整块换 DOM。复制图片走 `renderCanvas({background:false})` 取透明底，别再存一份导出逻辑；顶栏 `#goExportBtn` 调 `activateTab('export')` 切栏。`#saveSignBtn` 与 `#libraryList` 管理本机签库，键为 `yibisign.library.v1`，最多 12 条，只存参数不存图片。
 - 页面是「工作台」版式：`.topbar`（品牌 / 原理 / GitHub / 导出）→ `.app`（左 `.stage-col` / 右 `.panel` 404px）。`body{overflow:hidden}`，`.app` 高度 `calc(100dvh - var(--bar-h))`，两边各自滚动：画案居中、纸 `aspect-ratio:16/9`（竖幅切 `aspect-ratio:var(--ratio)` 且 `height:100%;width:auto`），右栏是四行 grid（compose / tabs / `.panel-body` 滚动 / foot）。`.stage-piece` 必须同时包住 `.paper` 与 `.stage-caption`。加栏位要同时改 `index.html` 的 `#tabs`、`data-pane` 与 `activateTab()`。
 - 三段 Tab 在所有宽度都是同一套 pane 切换（`.pane[data-pane]` + `hidden`，`activateTab(name)`）；注意 CSS 里补了 `[hidden]{display:none}`，否则自定义 `display` 会盖掉 `hidden`，写法族也要单独补 `.family[hidden]`。断点分四层：① `max-width:960px` 与 ② `961–1024px 竖屏` 走单列 `.app`（`auto / 1fr`），画案按纸面高度自适应，`--stage-vh` 控制纸高（手机 34dvh、平板 38dvh），操作栏在下、边框改上边框；③ `561–960px` 与 1024 竖屏把写法族排成两列、纸面放宽到 760–880、字形控件限宽 640；④ `max-height:520px` 横屏改左右两栏、藏样例与脚注。`420px` 以下隐藏英文品牌名、写卡片压紧；`360px` 以下写法卡片改两列，导出仅在 `340px` 以下才单列。
 - 新增写法的时长可能改变场景总长：签格画完才盖印，`frameStart` 之后的时间要算进 `duration`，`writeEnd` 只表示「字写完」。
-- 分享链接的 hash 参数是契约（`t` 文字、`s` 预设 id、`lay` 排版、`f` 字形、`v` 笔速、`w` 笔锋、`st` 落款开关、`or` 装饰），改参数名属于破坏性变更；删预设 id 要保留回落。
+- 分享链接的 hash 参数是契约（`t` 文字、`s` 预设 id、`lay` 排版、`f` 字形、`v` 笔速、`w` 笔锋、`st` 落款开关、`or` 装饰、`ss` 印形、`ins` 题款），改参数名属于破坏性变更；删预设 id 要保留回落。

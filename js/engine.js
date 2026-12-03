@@ -190,7 +190,10 @@ function strokeLoad(pts, len, seq) {
 
 /* ---------------- 场景构建 ---------------- */
 
-export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'pen', weight = 0, speed = 1, charMap = new Map(), seal = false, ornament = null }) {
+export function buildScene({
+  text, preset: rawPreset, layout = 'flow', form = 'pen', weight = 0, speed = 1,
+  charMap = new Map(), seal = false, sealShape = 'square', ornament = null, inscription = '',
+}) {
   const preset = compilePreset(rawPreset);
   // 笔锋只往「粗」加：汉字墨形是字形轮廓本身，减细会让笔画破洞
   const bold = Math.max(0, preset.weight + (weight - 9) * 1.5);
@@ -297,7 +300,7 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
   if (mirror) bottom = Math.max(bottom, contentBottom + MIRROR_DEPTH);
 
   // —— 3. 落款朱印：贴在签名右侧、与字底齐平 ——
-  const sealSpec = buildSealSpec(text, seal);
+  const sealSpec = buildSealSpec(text, seal, sealShape);
   const layoutW = totalW + (sealSpec ? sealSpec.size + (verticalMode ? 74 : 46) : 0);
   if (sealSpec) {
     sealSpec.cx = totalW + (verticalMode ? 74 : 46) + sealSpec.size / 2;
@@ -305,6 +308,9 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
     sealSpec.transform = (s) =>
       `translate(${round(sealSpec.cx)} ${round(sealSpec.cy)}) rotate(-5) scale(${s.toFixed(3)})`;
   }
+
+  // —— 3.2 落款小字：放在名字下方，像一幅字写完后的题款 ——
+  const inscriptionSpec = buildInscriptionSpec(inscription, contentBottom);
 
   const tiltPad = tilt ? Math.ceil(Math.abs(Math.sin((tilt * Math.PI) / 180)) * (layoutW / 2)) + 16 : 0;
   let pad = (verticalMode ? 150 : 68) + Math.max(0, bold) + (frame ? 76 : 0) + tiltPad;
@@ -393,6 +399,11 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
     by0 = Math.min(by0, o.y - h);
     bx1 = Math.max(bx1, o.x + h);
     by1 = Math.max(by1, o.y + h);
+  }
+  if (inscriptionSpec) {
+    // 题款在名字下方，左侧对齐；长题款也要把右边框撑开
+    bx1 = Math.max(bx1, inscriptionSpec.x + inscriptionSpec.width + 20);
+    by1 = Math.max(by1, inscriptionSpec.y + inscriptionSpec.size * 1.35);
   }
   const box = { x: bx0, y: by0, w: bx1 - bx0, h: by1 - by0 };
   // 游丝的尾线也往右下走，印挪到右上，别压住那一缕线
@@ -1534,6 +1545,28 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
     return g;
   });
 
+  // —— 7.6 题款：名字写完后浮现一行小字，像落款日期或地名 ——
+  let inscriptionNode = null;
+  if (inscriptionSpec) {
+    inscriptionSpec.fill = preset.accent;
+    inscriptionNode = el('g', { opacity: '0', 'data-inscription': '1' });
+    const t = el('text', {
+      x: round(inscriptionSpec.x),
+      y: round(inscriptionSpec.y),
+      'text-anchor': 'start',
+      'dominant-baseline': 'middle',
+      'font-family': '"Noto Serif SC", "Songti SC", serif',
+      'font-size': String(inscriptionSpec.size),
+      'font-weight': '500',
+      'letter-spacing': '2.2',
+      fill: preset.accent,
+      'fill-opacity': '0.82',
+    });
+    t.textContent = inscriptionSpec.text;
+    inscriptionNode.appendChild(t);
+    svg.appendChild(inscriptionNode);
+  }
+
   // —— 8. 笔尖（跟着字数放大，短名字里不显得虚） ——
   const penScale = Math.max(1, totalW / 1600);
   const pen = el('g', { class: 'pen', opacity: '0' });
@@ -1612,12 +1645,15 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
     ? frameStart + Math.max(...frameSpecs.map((f) => f.t0 + f.dur))
     : writeEnd;
   const underT0 = writeEnd + 0.12;
+  const inscriptionAt = inscriptionNode ? writeEnd + 0.14 : Infinity;
+  const inscriptionEnd = inscriptionNode ? inscriptionAt + 0.42 : 0;
   const tail = Math.max(
     writeEnd,
     frameEnd + 0.12,
     ornEnd + 0.08,
     confettiSpec ? writeEnd + 1.04 : 0,
     underNode ? underT0 + underDur + 0.06 : 0,
+    inscriptionEnd + 0.08,
   );
   if (sealGroup) sealAt = tail + 0.1;
   const duration = sealGroup ? sealAt + 0.42 : tail;
@@ -1843,6 +1879,16 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
       pen.setAttribute('opacity', '0');
     }
 
+    // 题款：名字写完后浮现，像最后一笔落下再补的小字
+    if (inscriptionNode) {
+      const p = Math.min(1, Math.max(0, (time - inscriptionAt) / 0.42));
+      if (p !== inscriptionNode._p) {
+        inscriptionNode._p = p;
+        inscriptionNode.setAttribute('opacity', String(round(p)));
+        inscriptionNode.setAttribute('transform', `translate(0 ${round((1 - ease(p)) * 6)})`);
+      }
+    }
+
     // 落款：写完才盖下来，带一点按下去的弹
     if (sealGroup) {
       if (time < sealAt) {
@@ -1890,6 +1936,7 @@ export function buildScene({ text, preset: rawPreset, layout = 'flow', form = 'p
       box, preset, layout, bold, duration, writeEnd, baseline: BASELINE, engine: 3, schema: PRESET_SCHEMA, caps: preset.caps,
       strokes, runs: latinRuns, seal: sealSpec, hollow, trail, mirror,
       mirrorAxis: contentBottom, sealAt, penScale,
+      inscription: inscriptionSpec ? { ...inscriptionSpec, at: inscriptionAt } : null,
       form,
       ribbon: ribbon
         ? {
@@ -2379,11 +2426,34 @@ function buildStickerFilter() {
 /**
  * 朱印：竖排姓名，红底取自纸色（阴文），边缘带一点盖印的毛糙。
  */
-function buildSealSpec(text, enabled) {
+function buildSealSpec(text, enabled, shape = 'square') {
   if (!enabled) return null;
   const glyphs = [...text].filter((ch) => isCJK(ch)).slice(0, 4);
   if (!glyphs.length) return null;
-  return { glyphs, size: glyphs.length >= 3 ? 400 : 360, cx: 0, cy: 0 };
+  return {
+    glyphs,
+    size: glyphs.length >= 3 ? 400 : 360,
+    shape: shape === 'round' ? 'round' : 'square',
+    cx: 0,
+    cy: 0,
+  };
+}
+
+/** 落款小字：题款、日期或地名；坐标与签名共用同一套画布单位 */
+function buildInscriptionSpec(text, contentBottom) {
+  const clean = [...String(text || '').trim()].slice(0, 24).join('');
+  if (!clean) return null;
+  const size = 54;
+  let width = 0;
+  for (const ch of clean) width += isCJK(ch) ? size : size * 0.56;
+  width += Math.max(0, [...clean].length - 1) * 2.2;
+  return {
+    text: clean,
+    x: 0,
+    y: contentBottom + 132,
+    size,
+    width,
+  };
 }
 
 function buildSealNode(spec) {
@@ -2395,21 +2465,32 @@ function buildSealNode(spec) {
   const half = size / 2;
   const g = el('g', { opacity: '0', filter: 'url(#seal-fx)' });
 
-  g.appendChild(el('rect', {
-    x: round(-half), y: round(-half),
-    width: round(size), height: round(size),
-    rx: round(size * 0.08),
-    fill: '#b03b28',
-  }));
-  g.appendChild(el('rect', {
-    x: round(-half + size * 0.07), y: round(-half + size * 0.07),
-    width: round(size - size * 0.14), height: round(size - size * 0.14),
-    rx: round(size * 0.04),
-    fill: 'none',
-    stroke: paperColor,
-    'stroke-width': round(size * 0.016),
-    'stroke-opacity': '0.55',
-  }));
+  if (spec.shape === 'round') {
+    g.appendChild(el('circle', {
+      cx: '0', cy: '0', r: round(half), fill: '#b03b28',
+    }));
+    g.appendChild(el('circle', {
+      cx: '0', cy: '0', r: round(half - size * 0.07),
+      fill: 'none', stroke: paperColor,
+      'stroke-width': round(size * 0.016), 'stroke-opacity': '0.55',
+    }));
+  } else {
+    g.appendChild(el('rect', {
+      x: round(-half), y: round(-half),
+      width: round(size), height: round(size),
+      rx: round(size * 0.08),
+      fill: '#b03b28',
+    }));
+    g.appendChild(el('rect', {
+      x: round(-half + size * 0.07), y: round(-half + size * 0.07),
+      width: round(size - size * 0.14), height: round(size - size * 0.14),
+      rx: round(size * 0.04),
+      fill: 'none',
+      stroke: paperColor,
+      'stroke-width': round(size * 0.016),
+      'stroke-opacity': '0.55',
+    }));
+  }
 
   const n = glyphs.length;
   const band = size * 0.74;

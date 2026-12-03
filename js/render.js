@@ -955,6 +955,9 @@ export function createRenderer(model) {
     // —— 落款朱印 ——
     if (model.seal) drawSeal(ctx);
 
+    // —— 题款小字：名字写完后浮现 ——
+    if (model.inscription) drawInscription(ctx);
+
     // —— 装饰：爱心 / 星星 / 笑脸 ——
     if (fx && model.ornaments && model.ornaments.length) drawOrnaments(ctx, time);
 
@@ -1134,6 +1137,25 @@ export function createRenderer(model) {
       }
     }
 
+    function drawInscription(c) {
+      const spec = model.inscription;
+      const p = Math.min(1, Math.max(0, (time - spec.at) / 0.42));
+      if (p <= 0) return;
+      c.save();
+      c.globalAlpha = p * 0.82;
+      c.fillStyle = spec.fill || '#2b241d';
+      c.textAlign = 'left';
+      c.textBaseline = 'middle';
+      c.font = `500 ${spec.size}px "Noto Serif SC", "Songti SC", serif`;
+      let x = spec.x;
+      const chars = [...spec.text];
+      chars.forEach((ch, i) => {
+        c.fillText(ch, x, spec.y + (1 - p) * 6);
+        x += c.measureText(ch).width + (i < chars.length - 1 ? 2.2 : 0);
+      });
+      c.restore();
+    }
+
     function drawSeal(c) {
       const spec = model.seal;
       if (time < model.sealAt) return;
@@ -1148,16 +1170,30 @@ export function createRenderer(model) {
       c.scale(sc, sc);
       c.globalAlpha = Math.min(1, p * 4);
 
-      roundRect(c, -h, -h, spec.size, spec.size, spec.size * 0.08);
-      c.fillStyle = '#b03b28';
-      c.fill();
+      if (spec.shape === 'round') {
+        c.beginPath();
+        c.arc(0, 0, h, 0, Math.PI * 2);
+        c.fillStyle = '#b03b28';
+        c.fill();
 
-      c.globalAlpha *= 0.55;
-      roundRect(c, -h + spec.size * 0.07, -h + spec.size * 0.07,
-        spec.size * 0.86, spec.size * 0.86, spec.size * 0.04);
-      c.strokeStyle = '#f7f0e1';
-      c.lineWidth = spec.size * 0.016;
-      c.stroke();
+        c.globalAlpha *= 0.55;
+        c.beginPath();
+        c.arc(0, 0, h - spec.size * 0.07, 0, Math.PI * 2);
+        c.strokeStyle = '#f7f0e1';
+        c.lineWidth = spec.size * 0.016;
+        c.stroke();
+      } else {
+        roundRect(c, -h, -h, spec.size, spec.size, spec.size * 0.08);
+        c.fillStyle = '#b03b28';
+        c.fill();
+
+        c.globalAlpha *= 0.55;
+        roundRect(c, -h + spec.size * 0.07, -h + spec.size * 0.07,
+          spec.size * 0.86, spec.size * 0.86, spec.size * 0.04);
+        c.strokeStyle = '#f7f0e1';
+        c.lineWidth = spec.size * 0.016;
+        c.stroke();
+      }
 
       c.globalAlpha = Math.min(1, p * 4) * 0.92;
       c.fillStyle = '#f7f0e1';
