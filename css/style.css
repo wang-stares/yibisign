@@ -870,6 +870,13 @@ a { color: inherit; }
 .panel-foot a { text-decoration: none; }
 .panel-foot a:hover { color: var(--ink); }
 .panel-foot .dot { opacity: .6; }
+.panel-foot .credit { white-space: nowrap; }
+.panel-foot .credit b {
+  font-family: var(--serif);
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: .08em;
+}
 
 /* ---------------- 原理 ---------------- */
 
